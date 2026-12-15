@@ -7,7 +7,8 @@ enum GestureState {
   none,
   oneFingerPan,
   twoFingerScale,
-  threeFingerVerticalDrag
+  threeFingerVerticalDrag,
+  fourFingerSwipe
 }
 
 class CustomTouchGestureRecognizer extends ScaleGestureRecognizer {
@@ -37,6 +38,11 @@ class CustomTouchGestureRecognizer extends ScaleGestureRecognizer {
   GestureDragUpdateCallback? onThreeFingerVerticalDragUpdate;
   GestureDragEndCallback? onThreeFingerVerticalDragEnd;
 
+  // fourFingerSwipe: fired once with the total movement when the first finger lifts
+  void Function(Offset totalDelta)? onFourFingerSwipeEnd;
+  Offset _fourFingerTotal = Offset.zero;
+  bool _fourFingerFired = false;
+
   var _currentState = GestureState.none;
   Timer? _debounceTimer;
 
@@ -45,6 +51,19 @@ class CustomTouchGestureRecognizer extends ScaleGestureRecognizer {
     // onStart = (d) {};
     onUpdate = (d) {
       _debounceTimer?.cancel();
+      if (d.pointerCount >= 4) {
+        if (_currentState != GestureState.fourFingerSwipe) {
+          _currentState = GestureState.fourFingerSwipe;
+          _fourFingerTotal = Offset.zero;
+          _fourFingerFired = false;
+        }
+        _fourFingerTotal += d.focalPointDelta;
+        return;
+      }
+      if (_currentState == GestureState.fourFingerSwipe) {
+        // Fingers are lifting after a 4-finger swipe: ignore the rest.
+        return;
+      }
       if (d.pointerCount == 1 && _currentState != GestureState.oneFingerPan) {
         onOneFingerStartDebounce(d);
       } else if (d.pointerCount == 2 &&
@@ -109,6 +128,16 @@ class CustomTouchGestureRecognizer extends ScaleGestureRecognizer {
           debugPrint("ThreeFingerState.vertical onEnd");
           if (onThreeFingerVerticalDragEnd != null) {
             onThreeFingerVerticalDragEnd!(_getDragEndDetails(d));
+          }
+          break;
+        case GestureState.fourFingerSwipe:
+          if (!_fourFingerFired) {
+            _fourFingerFired = true;
+            onFourFingerSwipeEnd?.call(_fourFingerTotal);
+          }
+          if (d.pointerCount > 0) {
+            // Stay in this state until every finger is up.
+            return;
           }
           break;
         default:

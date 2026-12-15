@@ -530,6 +530,33 @@ class _RawTouchGestureDetectorRegionState
           }
         };
 
+  // 4-finger swipe -> Ctrl+Option+Cmd+Arrow. A helper on the Mac (Lid Control)
+  // turns that into the real Spaces / Mission Control action, because RustDesk's
+  // macOS host drops the fn flag that Ctrl+Arrow needs.
+  onFourFingerSwipeEnd(Offset total) {
+    if (ffi.ffiModel.isPeerAndroid) return;
+    if (!inputModel.keyboardPerm || inputModel.isViewCamera) return;
+    const minDistance = 60.0;
+    if (total.dx.abs() < minDistance && total.dy.abs() < minDistance) return;
+    final String key;
+    if (total.dx.abs() >= total.dy.abs()) {
+      // Like the trackpad: fingers move left -> go to the desktop on the right.
+      key = total.dx < 0 ? 'VK_RIGHT' : 'VK_LEFT';
+    } else {
+      // Fingers up -> Mission Control, down -> App windows.
+      key = total.dy < 0 ? 'VK_UP' : 'VK_DOWN';
+    }
+    bind.sessionInputKey(
+        sessionId: sessionId,
+        name: key,
+        down: false,
+        press: true,
+        alt: true,
+        ctrl: true,
+        shift: false,
+        command: true);
+  }
+
   makeGestures(BuildContext context) {
     return <Type, GestureRecognizerFactory>{
       // Official
@@ -585,7 +612,8 @@ class _RawTouchGestureDetectorRegionState
           ..onTwoFingerScaleStart = onTwoFingerScaleStart
           ..onTwoFingerScaleUpdate = onTwoFingerScaleUpdate
           ..onTwoFingerScaleEnd = onTwoFingerScaleEnd
-          ..onThreeFingerVerticalDragUpdate = onThreeFingerVerticalDragUpdate;
+          ..onThreeFingerVerticalDragUpdate = onThreeFingerVerticalDragUpdate
+          ..onFourFingerSwipeEnd = onFourFingerSwipeEnd;
       }),
     };
   }
