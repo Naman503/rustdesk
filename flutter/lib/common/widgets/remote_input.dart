@@ -92,6 +92,10 @@ class _RawTouchGestureDetectorRegionState
   int _cacheLongPressPositionTs = 0;
   double _mouseScrollIntegral = 0; // mouse scroll speed controller
   double _scale = 1;
+  // Two fingers: pinch = zoom the view, drag = scroll the Mac (decided once per gesture).
+  _TwoFingerIntent _twoFingerIntent = _TwoFingerIntent.undecided;
+  Offset _twoFingerTravel = Offset.zero;
+  Offset _trackpadUnsent = Offset.zero;
 
   // Workaround tap down event when two fingers are used to scale(mobile)
   TapDownDetails? _lastTapDownDetails;
@@ -449,6 +453,9 @@ class _RawTouchGestureDetectorRegionState
   // scale + pan event
   onTwoFingerScaleStart(ScaleStartDetails d) {
     _lastTapDownDetails = null;
+    _twoFingerIntent = _TwoFingerIntent.undecided;
+    _twoFingerTravel = Offset.zero;
+    _trackpadUnsent = Offset.zero;
     if (isNotTouchBasedDevice()) {
       return;
     }
@@ -488,6 +495,34 @@ class _RawTouchGestureDetectorRegionState
       }
     } else {
       // mobile
+      if (_twoFingerIntent == _TwoFingerIntent.undecided &&
+          !ffi.ffiModel.isPeerAndroid) {
+        _twoFingerTravel += d.focalPointDelta;
+        if ((d.scale - 1).abs() > 0.08) {
+          _twoFingerIntent = _TwoFingerIntent.zoom;
+        } else if (_twoFingerTravel.distance > 16) {
+          _twoFingerIntent = _TwoFingerIntent.scroll;
+        } else {
+          return;
+        }
+      }
+      if (_twoFingerIntent == _TwoFingerIntent.scroll) {
+        // Smooth, trackpad-style scroll: the Mac content follows the fingers.
+        final canvasScale = ffi.canvasModel.scale;
+        _trackpadUnsent += d.focalPointDelta /
+            (canvasScale > 0 ? canvasScale : 1.0);
+        final x = _trackpadUnsent.dx.truncate();
+        final y = _trackpadUnsent.dy.truncate();
+        if (x != 0 || y != 0) {
+          _trackpadUnsent -= Offset(x.toDouble(), y.toDouble());
+          if (!inputModel.isViewCamera) {
+            await bind.sessionSendMouse(
+                sessionId: sessionId,
+                msg: '{"type": "trackpad", "x": "$x", "y": "$y"}');
+          }
+        }
+        return;
+      }
       ffi.canvasModel.updateScale(d.scale / _scale, d.focalPoint);
       _scale = d.scale;
       ffi.canvasModel.panX(d.focalPointDelta.dx);
@@ -709,3 +744,5 @@ class CameraRawPointerMouseRegion extends StatelessWidget {
     );
   }
 }
+
+enum _TwoFingerIntent { undecided, zoom, scroll }
