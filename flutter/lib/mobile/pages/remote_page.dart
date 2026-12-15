@@ -25,6 +25,7 @@ import '../../models/shortcut_model.dart';
 import '../../utils/image.dart';
 import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
+import '../widgets/edge_scroll_strip.dart';
 
 final initText = '1' * 1024;
 
@@ -719,6 +720,15 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   // stack. The mouse-mode virtual mouse stays inside the region: see getBodyForMobile.
   Widget withKeyHelpTools(Widget body) => Stack(children: [
         Positioned.fill(child: body),
+        // One-finger scroll strip on the right edge (outside the canvas gesture region).
+        if (!inputModel.isPhysicalMouse.value)
+          Positioned(
+            top: 0,
+            bottom: 0,
+            right: 0,
+            width: EdgeScrollStrip.width,
+            child: EdgeScrollStrip(ffi: gFFI),
+          ),
         Obx(() {
           final chatKeyboardRequested =
               gFFI.chatModel.softKeyboardRequested.value;
