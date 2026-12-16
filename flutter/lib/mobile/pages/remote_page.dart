@@ -729,6 +729,15 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
             width: EdgeScrollStrip.width,
             child: EdgeScrollStrip(ffi: gFFI),
           ),
+        // One-finger desktop switching strip on the bottom edge.
+        if (!inputModel.isPhysicalMouse.value)
+          Positioned(
+            left: 0,
+            right: EdgeScrollStrip.width,
+            bottom: 0,
+            height: EdgeDesktopStrip.height,
+            child: EdgeDesktopStrip(ffi: gFFI),
+          ),
         Obx(() {
           final chatKeyboardRequested =
               gFFI.chatModel.softKeyboardRequested.value;
