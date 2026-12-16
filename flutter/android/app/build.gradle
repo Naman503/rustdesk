@@ -34,6 +34,12 @@ if (flutterVersionName == null) {
 
 // Add rustls-platform-verifier Android support
 String findRustlsPlatformVerifierMavenDir() {
+    // Local Flutter-only builds (build-phone.sh) have no cargo: they pass the crate's
+    // maven folder directly.
+    def override = System.getenv("RUSTLS_PV_MAVEN_DIR")
+    if (override != null && new File(override).exists()) {
+        return override
+    }
     def dependencyText = providers.exec {
         it.workingDir = new File("../..")
         commandLine("cargo", "metadata", "--format-version", "1")
