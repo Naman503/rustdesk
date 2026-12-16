@@ -729,6 +729,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
             width: EdgeScrollStrip.width,
             child: EdgeScrollStrip(ffi: gFFI),
           ),
+        // Earshot read-aloud controls (top-left).
+        if (!inputModel.isPhysicalMouse.value)
+          Positioned(top: 8, left: 8, child: EarshotBar(ffi: gFFI)),
         // One-finger desktop switching strip on the bottom edge.
         if (!inputModel.isPhysicalMouse.value)
           Positioned(

@@ -25,14 +25,15 @@ void sendDesktopGestureKey(FFI ffi, String key) {
 Widget _stripLine({required bool active, required bool vertical}) =>
     AnimatedContainer(
       duration: const Duration(milliseconds: 150),
-      width: vertical ? (active ? 8 : 4) : null,
-      height: vertical ? null : (active ? 8 : 4),
+      width: vertical ? (active ? 14 : 10) : null,
+      height: vertical ? null : (active ? 14 : 10),
       margin: vertical
-          ? const EdgeInsets.only(right: 3, top: 24, bottom: 24)
-          : const EdgeInsets.only(bottom: 3, left: 24, right: 8),
+          ? const EdgeInsets.only(right: 4, top: 16, bottom: 16)
+          : const EdgeInsets.only(bottom: 4, left: 16, right: 8),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(active ? 0.55 : 0.14),
-        borderRadius: BorderRadius.circular(4),
+        color: Colors.white.withOpacity(active ? 0.6 : 0.28),
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(color: Colors.black.withOpacity(0.35), width: 1),
       ),
     );
 
@@ -45,7 +46,7 @@ class EdgeScrollStrip extends StatefulWidget {
   const EdgeScrollStrip({Key? key, required this.ffi}) : super(key: key);
 
   /// Touch width of the strip (logical pixels).
-  static const double width = 30;
+  static const double width = 48;
 
   @override
   State<EdgeScrollStrip> createState() => _EdgeScrollStripState();
@@ -114,7 +115,7 @@ class EdgeDesktopStrip extends StatefulWidget {
   const EdgeDesktopStrip({Key? key, required this.ffi}) : super(key: key);
 
   /// Touch height of the strip (logical pixels).
-  static const double height = 30;
+  static const double height = 44;
 
   @override
   State<EdgeDesktopStrip> createState() => _EdgeDesktopStripState();
@@ -162,6 +163,75 @@ class _EdgeDesktopStripState extends State<EdgeDesktopStrip> {
         alignment: Alignment.bottomCenter,
         child: _stripLine(active: _active, vertical: false),
       ),
+    );
+  }
+}
+
+
+/// Earshot (read-aloud app on the Mac) controls. Each button sends Earshot's own Mac
+/// shortcut (Ctrl+Option+key). Tap the speaker button to show or hide the bar.
+class EarshotBar extends StatefulWidget {
+  final FFI ffi;
+  const EarshotBar({Key? key, required this.ffi}) : super(key: key);
+
+  @override
+  State<EarshotBar> createState() => _EarshotBarState();
+}
+
+class _EarshotBarState extends State<EarshotBar> {
+  bool _open = false;
+
+  void _send(String key) {
+    final ffi = widget.ffi;
+    if (ffi.ffiModel.isPeerAndroid || !ffi.ffiModel.keyboard) return;
+    debugPrint("earshot -> Ctrl+Option+$key");
+    bind.sessionInputKey(
+        sessionId: ffi.sessionId,
+        name: key,
+        down: false,
+        press: true,
+        alt: true,
+        ctrl: true,
+        shift: false,
+        command: false);
+  }
+
+  Widget _btn(IconData icon, String tip, String key) => IconButton(
+        tooltip: tip,
+        visualDensity: VisualDensity.compact,
+        iconSize: 22,
+        color: Colors.white,
+        icon: Icon(icon),
+        onPressed: () => _send(key),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final toggle = IconButton(
+      tooltip: 'Earshot',
+      iconSize: 22,
+      color: Colors.white,
+      icon: Icon(_open ? Icons.close : Icons.record_voice_over),
+      onPressed: () => setState(() => _open = !_open),
+    );
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.black.withOpacity(0.55),
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        toggle,
+        if (_open) ...[
+          _btn(Icons.play_arrow, 'Smart read', 'VK_R'),
+          _btn(Icons.pause, 'Pause / resume', 'VK_P'),
+          _btn(Icons.stop, 'Stop', 'VK_S'),
+          _btn(Icons.skip_previous, 'Previous sentence', 'VK_LEFT'),
+          _btn(Icons.skip_next, 'Next sentence', 'VK_RIGHT'),
+          _btn(Icons.remove, 'Slower', 'VK_DOWN'),
+          _btn(Icons.add, 'Faster', 'VK_UP'),
+          _btn(Icons.content_paste, 'Read clipboard', 'VK_C'),
+        ],
+      ]),
     );
   }
 }
