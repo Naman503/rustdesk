@@ -56,8 +56,16 @@ class CustomTouchGestureRecognizer extends ScaleGestureRecognizer {
           _currentState = GestureState.fourFingerSwipe;
           _fourFingerTotal = Offset.zero;
           _fourFingerFired = false;
+          debugPrint("fourFingerSwipe start (${d.pointerCount} pointers)");
         }
         _fourFingerTotal += d.focalPointDelta;
+        // Fire as soon as the swipe is clearly long enough, without waiting for the fingers
+        // to lift (some phones cancel multi-finger touches before the lift arrives).
+        if (!_fourFingerFired && _fourFingerTotal.distance >= 70) {
+          _fourFingerFired = true;
+          debugPrint("fourFingerSwipe fire $_fourFingerTotal");
+          onFourFingerSwipeEnd?.call(_fourFingerTotal);
+        }
         return;
       }
       if (_currentState == GestureState.fourFingerSwipe) {
@@ -131,6 +139,7 @@ class CustomTouchGestureRecognizer extends ScaleGestureRecognizer {
           }
           break;
         case GestureState.fourFingerSwipe:
+          debugPrint("fourFingerSwipe end $_fourFingerTotal fired=$_fourFingerFired");
           if (!_fourFingerFired) {
             _fourFingerFired = true;
             onFourFingerSwipeEnd?.call(_fourFingerTotal);

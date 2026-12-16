@@ -537,7 +537,10 @@ class _RawTouchGestureDetectorRegionState
     if (ffi.ffiModel.isPeerAndroid) return;
     if (!inputModel.keyboardPerm || inputModel.isViewCamera) return;
     const minDistance = 60.0;
-    if (total.dx.abs() < minDistance && total.dy.abs() < minDistance) return;
+    if (total.dx.abs() < minDistance && total.dy.abs() < minDistance) {
+      debugPrint("fourFingerSwipe too short: $total");
+      return;
+    }
     final String key;
     if (total.dx.abs() >= total.dy.abs()) {
       // Like the trackpad: fingers move left -> go to the desktop on the right.
@@ -546,6 +549,7 @@ class _RawTouchGestureDetectorRegionState
       // Fingers up -> Mission Control, down -> App windows.
       key = total.dy < 0 ? 'VK_UP' : 'VK_DOWN';
     }
+    debugPrint("fourFingerSwipe -> Ctrl+Option+Cmd+$key");
     bind.sessionInputKey(
         sessionId: sessionId,
         name: key,
