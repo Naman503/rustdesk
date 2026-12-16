@@ -223,6 +223,7 @@ class _EarshotBarState extends State<EarshotBar> {
         toggle,
         if (_open) ...[
           _btn(Icons.play_arrow, 'Smart read', 'VK_R'),
+          _btn(Icons.ads_click, 'Read from pointer', 'VK_A'),
           _btn(Icons.pause, 'Pause / resume', 'VK_P'),
           _btn(Icons.stop, 'Stop', 'VK_S'),
           _btn(Icons.skip_previous, 'Previous sentence', 'VK_LEFT'),

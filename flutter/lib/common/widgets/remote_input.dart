@@ -319,6 +319,26 @@ class _RawTouchGestureDetectorRegionState
         ffi.cursorModel.isInRemoteRect(_doubleFinerTapPosition);
     if (isMobileMouseMode || isDesktopInRemoteRect) {
       await inputModel.tap(MouseButtons.right);
+      return;
+    }
+    // Mobile touch mode: two-finger tap = Earshot "read from here" at the tapped spot.
+    // Move the Mac pointer there, then send Earshot's shortcut Ctrl+Option+A.
+    if (isMobile && ffiModel.touchMode && !ffi.ffiModel.isPeerAndroid) {
+      if (!ffi.cursorModel.isInRemoteRect(_doubleFinerTapPosition)) return;
+      if (!inputModel.keyboardPerm || inputModel.isViewCamera) return;
+      await ffi.cursorModel
+          .move(_doubleFinerTapPosition.dx, _doubleFinerTapPosition.dy);
+      await Future.delayed(const Duration(milliseconds: 80));
+      debugPrint("earshot -> read from here (Ctrl+Option+A)");
+      bind.sessionInputKey(
+          sessionId: sessionId,
+          name: 'VK_A',
+          down: false,
+          press: true,
+          alt: true,
+          ctrl: true,
+          shift: false,
+          command: false);
     }
   }
 

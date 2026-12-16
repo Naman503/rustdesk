@@ -1100,16 +1100,16 @@ class _KeyHelpToolsState extends State<KeyHelpTools> {
     final isWin = pi.platform == kPeerPlatformWindows;
     final isLinux = pi.platform == kPeerPlatformLinux;
     final modifiers = <Widget>[
-      wrap('Ctrl ', () {
+      wrap(isMac ? '⌃ Ctrl' : 'Ctrl ', () {
         setState(() => inputModel.ctrl = !inputModel.ctrl);
       }, active: inputModel.ctrl),
-      wrap(' Alt ', () {
+      wrap(isMac ? '⌥ Option' : ' Alt ', () {
         setState(() => inputModel.alt = !inputModel.alt);
       }, active: inputModel.alt),
       wrap('Shift', () {
         setState(() => inputModel.shift = !inputModel.shift);
       }, active: inputModel.shift),
-      wrap(isMac ? ' Cmd ' : ' Win ', () {
+      wrap(isMac ? '⌘ Cmd' : ' Win ', () {
         setState(() => inputModel.command = !inputModel.command);
       }, active: inputModel.command),
     ];
