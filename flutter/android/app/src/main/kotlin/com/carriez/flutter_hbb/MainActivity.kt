@@ -91,6 +91,7 @@ class MainActivity : FlutterActivity() {
             channelTag
         )
         initFlutterChannel(flutterMethodChannel!!)
+        EarshotLink.attach(flutterEngine.dartExecutor.binaryMessenger)
         thread {
             try {
                 setCodecInfo()

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
+import 'package:flutter_hbb/mobile/widgets/earshot_link.dart';
 
 const _kScrollReversedOption = 'phone-edge-scroll-reversed';
 
@@ -221,6 +222,7 @@ class _EarshotBarState extends State<EarshotBar> {
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         toggle,
+        if (_open) const _AudioFromButton(),
         if (_open) ...[
           _btn(Icons.play_arrow, 'Smart read', 'VK_R'),
           _btn(Icons.ads_click, 'Read from pointer', 'VK_A'),
@@ -233,6 +235,35 @@ class _EarshotBarState extends State<EarshotBar> {
           _btn(Icons.content_paste, 'Read clipboard', 'VK_C'),
         ],
       ]),
+    );
+  }
+}
+
+/// Where Earshot is heard: on the phone (Mac silent) or on the Mac. Grey while
+/// Earshot isn't linked (its voice then comes through RustDesk's own sound).
+class _AudioFromButton extends StatelessWidget {
+  const _AudioFromButton();
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: EarshotLink.shared,
+      builder: (context, _) {
+        final link = EarshotLink.shared;
+        final onPhone = link.audioFrom == 'phone';
+        return IconButton(
+          tooltip: !link.connected
+              ? 'Earshot not linked'
+              : onPhone
+                  ? 'Heard on the phone (Mac silent). Tap for the Mac'
+                  : 'Heard on the Mac. Tap for the phone',
+          visualDensity: VisualDensity.compact,
+          iconSize: 22,
+          color: link.connected ? (onPhone ? Colors.lightGreenAccent : Colors.white) : Colors.white38,
+          icon: Icon(onPhone ? Icons.phone_android : Icons.laptop_mac),
+          onPressed: link.connected ? () => link.setAudioFrom(onPhone ? 'mac' : 'phone') : null,
+        );
+      },
     );
   }
 }

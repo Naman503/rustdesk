@@ -26,6 +26,7 @@ import '../../utils/image.dart';
 import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
 import '../widgets/edge_scroll_strip.dart';
+import '../widgets/earshot_link.dart';
 
 final initText = '1' * 1024;
 
@@ -124,6 +125,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     gFFI.ffiModel.updateEventListener(sessionId, widget.id);
+    // Earshot's voice and highlight straight from the Mac (direct-IP sessions).
+    EarshotLink.shared.connect(widget.id, this);
     gFFI.start(
       widget.id,
       loginMethod: widget.loginMethod,
@@ -187,6 +190,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   @override
   Future<void> dispose() async {
+    EarshotLink.shared.disconnect(this);
     HardwareKeyboard.instance.removeHandler(_handleLocalKeyEvent);
     WidgetsBinding.instance.removeObserver(this);
     // Close the session up-front. `gFFI.close()` below only calls `sessionClose`
@@ -762,6 +766,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         child: Stack(children: () {
           final paints = [
             ImagePaint(ffiModel: gFFI.ffiModel),
+            const EarshotHighlight(),
             Positioned(
               top: 10,
               right: 10,
