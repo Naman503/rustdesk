@@ -91,7 +91,7 @@ class MainActivity : FlutterActivity() {
             channelTag
         )
         initFlutterChannel(flutterMethodChannel!!)
-        EarshotLink.attach(flutterEngine.dartExecutor.binaryMessenger)
+        EarshotLink.attach(this, flutterEngine.dartExecutor.binaryMessenger)
         Dictation.attach(this, flutterEngine.dartExecutor.binaryMessenger)
         thread {
             try {

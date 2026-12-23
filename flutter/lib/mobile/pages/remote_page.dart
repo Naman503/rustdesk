@@ -30,6 +30,7 @@ import '../widgets/dictation.dart';
 import '../widgets/edge_scroll_strip.dart';
 import '../widgets/phone_keyboard.dart';
 import '../widgets/earshot_link.dart';
+import '../widgets/fast_lane.dart';
 import '../widgets/side_panel.dart';
 
 final initText = '1' * 1024;
@@ -130,6 +131,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     super.initState();
     gFFI.ffiModel.updateEventListener(sessionId, widget.id);
     // Earshot's voice and highlight straight from the Mac (direct-IP sessions).
+    FastLane.shared.attach(sessionId,
+        () => gFFI.ffiModel.pi.tryGetDisplayIfNotAllDisplay());
     EarshotLink.shared.connect(widget.id, this);
     gFFI.start(
       widget.id,
@@ -194,6 +197,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   @override
   Future<void> dispose() async {
+    FastLane.shared.detach(sessionId);
     EarshotLink.shared.disconnect(this);
     PhoneDictation.shared.cancel();
     HardwareKeyboard.instance.removeHandler(_handleLocalKeyEvent);
@@ -653,6 +657,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     bind.sessionInputString(sessionId: sessionId, value: '$text ');
   }
 
+  void _enter() {
+    if (!mounted || !_canType || !inputModel.keyboardInputAllowed) return;
+    inputModel.inputKey('VK_RETURN');
+  }
+
   void _toggleTouchMode() {
     gFFI.ffiModel.toggleTouchMode();
     bind.mainSetLocalOption(
@@ -689,7 +698,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                   child: EdgeDesktopStrip(ffi: gFFI),
                 ),
               const SizedBox(width: 8),
-              if (isAndroid && _canType) MicButton(onText: _typeDictated),
+              if (isAndroid && _canType) ...[
+                MicButton(onText: _typeDictated),
+                const SizedBox(width: 8),
+                EnterButton(onEnter: _enter),
+              ],
             ]),
           ),
         ],

@@ -6,9 +6,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/consts.dart';
-import 'package:flutter_hbb/generated_bridge.dart';
+import 'package:flutter_hbb/generated_bridge.dart' hide Display;
 import 'package:flutter_hbb/mobile/widgets/dictation.dart';
 import 'package:flutter_hbb/mobile/widgets/edge_scroll_strip.dart';
+import 'package:flutter_hbb/mobile/widgets/fast_lane.dart';
 import 'package:flutter_hbb/mobile/widgets/phone_keyboard.dart';
 import 'package:flutter_hbb/mobile/widgets/side_panel.dart';
 import 'package:flutter_hbb/models/model.dart';
@@ -34,6 +35,16 @@ class _Binding extends Fake implements RustdeskImpl {
   @override
   String mainGetBuildinOption({required String key, dynamic hint}) =>
       options[key] ?? '';
+
+  @override
+  bool sessionGetToggleOptionSync(
+          {required UuidValue sessionId, required String arg, dynamic hint}) =>
+      options[arg] == 'Y';
+
+  @override
+  String? sessionGetReverseMouseWheelSync(
+          {required UuidValue sessionId, dynamic hint}) =>
+      options['reverse wheel'];
 
   @override
   Future<void> mainSetLocalOption(
@@ -137,10 +148,10 @@ void main() {
             ),
           ),
           Positioned.fill(
-            bottom: keyboard ? 230 : MicButton.size + 8,
+            bottom: MicButton.size + 8,
             child: ScrollPad(ffi: ffi),
           ),
-          if (!keyboard)
+          if (!keyboard || PhoneKeyboard.place == KeyboardPlace.floating)
             Positioned(
               right: ScrollPad.edge,
               bottom: 6,
@@ -152,6 +163,8 @@ void main() {
                 ),
                 const SizedBox(width: 8),
                 MicButton(onText: binding.keys.add),
+                const SizedBox(width: 8),
+                EnterButton(onEnter: () => binding.keys.add('Enter')),
               ]),
             ),
           if (keyboard)
@@ -286,11 +299,6 @@ void main() {
     expect(kb('space'), findsNWidgets(2));
     await tester.tap(find.text('Floating'));
     await tester.pump();
-    final before = tester.getTopLeft(kb('q'));
-    await tester.drag(
-        find.bySemanticsLabel('Move keyboard'), const Offset(-100, -60));
-    await tester.pump();
-    expect(tester.getTopLeft(kb('q')).dx, lessThan(before.dx - 50));
     await tester.drag(find.byType(Slider), const Offset(60, 0));
     await tester.pump();
     expect(binding.options['phone-keyboard-place'], 'floating');
@@ -299,6 +307,46 @@ void main() {
     expect(PhoneKeyboard.coveredHeight(const Size(970, 436)), 0);
     await tester.tap(find.text('Phone keyboard'));
     expect(binding.keys, ['phone keyboard']);
+  });
+
+  testWidgets('the keyboard floats, small, and is moved and resized',
+      (tester) async {
+    await show(tester, keyboard: true);
+    Rect keys() => tester.getRect(kb('esc')).expandToInclude(
+        tester.getRect(kb('Hide keyboard'))
+            .expandToInclude(tester.getRect(kb('Return'))));
+    final first = keys();
+    // Under a sixth of the screen.
+    expect(first.width * first.height, lessThan(970 * 436 / 6));
+    await tester.drag(find.bySemanticsLabel('Move keyboard'),
+        const Offset(200, -100));
+    await tester.pump();
+    final moved = keys();
+    expect(moved.left, greaterThan(first.left + 150));
+    expect(moved.top, lessThan(first.top - 50));
+    await tester.drag(find.bySemanticsLabel('Resize keyboard'),
+        const Offset(150, -90));
+    await tester.pump();
+    final bigger = keys();
+    expect(bigger.width, greaterThan(moved.width + 100));
+    expect(bigger.height, greaterThan(moved.height + 50));
+    // The bottom left corner stays put.
+    expect(bigger.left, closeTo(moved.left, 1));
+    expect(bigger.bottom, closeTo(moved.bottom, 1));
+    // Both are remembered, and dragging far off never loses it.
+    await tester.pumpWidget(const SizedBox());
+    await show(tester, keyboard: true);
+    expect(keys().left, closeTo(bigger.left, 1));
+    expect(keys().height, closeTo(bigger.height, 1));
+    await tester.drag(find.bySemanticsLabel('Resize keyboard'),
+        const Offset(-3000, 3000));
+    await tester.drag(
+        find.bySemanticsLabel('Move keyboard'), const Offset(3000, 3000));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(const Rect.fromLTWH(0, 0, 970, 437).contains(keys().center), isTrue);
+    await tester.tap(kb('a'));
+    expect(binding.keys, ['a']);
   });
 
   testWidgets('keyboard fits upright too', (tester) async {
@@ -393,6 +441,224 @@ void main() {
     expect(PhoneDictation.shared.partial, '');
   });
 
+  testWidgets('Enter waits for the last dictated words', (tester) async {
+    const ch = MethodChannel('phone_dictation');
+    final calls = <String>[];
+    final m = tester.binding.defaultBinaryMessenger;
+    m.setMockMethodCallHandler(ch, (c) async {
+      calls.add(c.method);
+      return c.method == 'start' ? true : null;
+    });
+    Future<void> fromPhone(String method, [Object? arg]) async {
+      await m.handlePlatformMessage(ch.name,
+          ch.codec.encodeMethodCall(MethodCall(method, arg)), (_) {});
+      await tester.pump();
+    }
+
+    await show(tester);
+    await tester.tap(find.byType(EnterButton));
+    expect(binding.keys, ['Enter']);
+    binding.keys.clear();
+    await tester.tap(find.byType(MicButton));
+    await tester.pump();
+    await tester.tap(find.byType(EnterButton));
+    await tester.tap(find.byType(EnterButton));
+    await tester.pump();
+    expect(binding.keys, isEmpty);
+    await fromPhone('text', 'send this');
+    await fromPhone('stopped');
+    expect(binding.keys, ['send this', 'Enter']);
+    expect(calls, ['start', 'stop']);
+    await tester.pumpAndSettle();
+
+    // On the keyboard, Shift still counts when Return has to wait.
+    binding.keys.clear();
+    await tester.pumpWidget(const SizedBox());
+    await show(tester, keyboard: true);
+    await tester.tap(kb('Dictate').first);
+    await tester.pump();
+    await tester.tap(kb('Shift'));
+    await tester.tap(kb('Return'));
+    await tester.pump();
+    await fromPhone('stopped');
+    expect(binding.keys, ['shift+VK_RETURN']);
+    await tester.pumpAndSettle();
+  });
+
+  group('fast lane', () {
+    const ch = MethodChannel('earshot_link');
+    final lane = FastLane.shared;
+    late List<Object?> sent;
+    late UuidValue session;
+    var clock = DateTime(2026);
+    void later(int ms) => clock = clock.add(Duration(milliseconds: ms));
+
+    setUp(() {
+      sent = [];
+      lane.now = () => clock;
+      session = const Uuid().v4obj();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(ch, (c) async {
+        final a = c.arguments as Map?;
+        sent.add(c.method == 'input' ? jsonDecode(a!['json']) : c.method);
+        return null;
+      });
+      final display = Display()
+        ..x = 0
+        ..y = 0
+        ..width = 3600
+        ..height = 2338;
+      lane.attach(session, () => display);
+    });
+    tearDown(() {
+      lane.detach(session);
+      lane.now = DateTime.now;
+    });
+
+    test('takes nothing until the Mac allowed this phone', () {
+      expect(lane.key(session, 'VK_A'), isFalse);
+      lane.told({'control': 'ask'});
+      expect(lane.mouse(session, '{"x":"1","y":"1"}'), isFalse);
+      expect(lane.text(session, 'hi'), isFalse);
+      lane.told({'control': 'on'});
+      // What went the usual way may still be waiting there.
+      expect(lane.key(session, 'VK_A'), isFalse);
+      later(1600);
+      expect(lane.key(session, 'VK_A'), isTrue);
+      expect(lane.key(const Uuid().v4obj(), 'VK_A'), isFalse);
+      lane.setWanted(false);
+      expect(lane.key(session, 'VK_A'), isFalse);
+      lane.setWanted(true);
+      lane.detach(session);
+      expect(lane.key(session, 'VK_A'), isFalse);
+      expect(sent.length, 1);
+    });
+
+    test('sends clicks, scrolling, keys and text', () {
+      lane.told({'control': 'on'});
+      lane.mouse(session, '{"x":"1800","y":"1169"}');
+      lane.mouse(session, '{"type":"down","buttons":"left"}');
+      lane.mouse(session, '{"type":"up","buttons":"left","command":"true"}');
+      lane.mouse(session, '{"type":"trackpad","x":"0","y":"-7"}');
+      lane.key(session, 'VK_RETURN');
+      lane.key(session, 'h');
+      lane.key(session, 'VK_C', command: true);
+      lane.key(session, '{', command: true);
+      lane.key(session, 'VK_LEFT', ctrl: true, alt: true, command: true);
+      lane.text(session, 'hello there ');
+      expect(sent, [
+        {'t': 'm', 'x': 0.5, 'y': 0.5, 'ox': 0, 'oy': 0},
+        {'t': 'b', 'b': 'left', 'd': true, 'm': []},
+        {
+          't': 'b',
+          'b': 'left',
+          'd': false,
+          'm': ['cmd']
+        },
+        {'t': 'w', 'x': 0, 'y': -7, 'px': true, 'm': []},
+        {'t': 'k', 'c': 36, 'p': 'press', 'm': []},
+        {'t': 's', 's': 'h'},
+        {
+          't': 'k',
+          'c': 8,
+          'p': 'press',
+          'm': ['cmd']
+        },
+        {
+          't': 'k',
+          'c': 33,
+          'p': 'press',
+          'm': ['shift', 'cmd']
+        },
+        {'t': 'd', 'to': 'left'},
+        {'t': 's', 's': 'hello there '},
+      ]);
+      // Keys it doesn't know go the usual way.
+      expect(lane.key(session, 'VK_INSERT'), isFalse);
+    });
+
+    test('a release goes the way its press went', () {
+      lane.mouse(session, '{"type":"down","buttons":"left"}');
+      lane.told({'control': 'on'});
+      later(5000);
+      expect(lane.mouse(session, '{"x":"9","y":"9"}'), isFalse);
+      expect(lane.mouse(session, '{"type":"up","buttons":"left"}'), isFalse);
+      later(1600);
+      expect(lane.mouse(session, '{"type":"down","buttons":"left"}'), isTrue);
+      lane.setWanted(false);
+      expect(lane.mouse(session, '{"type":"up","buttons":"left"}'), isTrue);
+      expect(sent.length, 2);
+    });
+
+    test('follows the swap and reverse settings', () {
+      lane.told({'control': 'on'});
+      binding.options.addAll({
+        'swap-left-right-mouse': 'Y',
+        'allow_swap_key': 'Y',
+        'reverse wheel': 'Y'
+      });
+      lane.mouse(session, '{"type":"down","buttons":"left"}');
+      lane.mouse(session, '{"type":"wheel","x":"0","y":"2"}');
+      lane.key(session, 'VK_C', ctrl: true);
+      expect([for (final e in sent) (e as Map)..remove('t')], [
+        {'b': 'right', 'd': true, 'm': []},
+        {'x': 0, 'y': -2, 'px': false, 'm': []},
+        {
+          'c': 8,
+          'p': 'press',
+          'm': ['cmd']
+        },
+      ]);
+    });
+
+    test('knows its own pointer moves when they come back', () {
+      lane.told({'control': 'on'});
+      lane.mouse(session, '{"x":"100","y":"200"}');
+      expect(lane.isOwnMove(101, 199), isTrue);
+      expect(lane.isOwnMove(300, 200), isFalse);
+      lane.mouse(session, '{"x":"500","y":"200"}');
+      expect(lane.isOwnMove(500, 200), isTrue);
+      expect(lane.isOwnMove(100, 200), isFalse);
+      later(16000);
+      expect(lane.isOwnMove(500, 200), isFalse);
+    });
+
+    test('Fast mode is turned on again when the phone comes back', () {
+      lane.setFastMode(true);
+      lane.told({'control': 'on', 'fast': true});
+      expect(sent, ['fast']);
+      lane.lost();
+      lane.told({'control': 'on', 'fast': false});
+      expect(sent, ['fast', 'fast']);
+    });
+  });
+
+  testWidgets('the panel asks for the fast lane, then shows it on',
+      (tester) async {
+    final asked = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('earshot_link'), (c) async {
+      asked.add(c.method);
+      return c.method == 'askControl' ? '482193' : null;
+    });
+    addTearDown(FastLane.shared.lost);
+    Color? bolt() => tester.widget<Icon>(find.byIcon(Icons.bolt)).color;
+    await show(tester);
+    await tester.tap(find.text('Fast lane'));
+    expect(asked, isEmpty);
+    FastLane.shared.told({'control': 'ask'});
+    await tester.pump();
+    await tester.tap(find.text('Fast mode'));
+    expect(asked, isEmpty);
+    await tester.tap(find.text('Fast lane'));
+    await tester.pump();
+    expect(asked, ['askControl']);
+    expect(find.text('482193'), findsOneWidget);
+    FastLane.shared.told({'control': 'on'});
+    await tester.pump();
+    expect(bolt(), Colors.lightGreenAccent);
+  });
+
   testWidgets('hides what an administrator hid', (tester) async {
     binding.options[kOptionHideToolbarDisplaySettings] = 'Y';
     binding.options[kOptionHideToolbarKeyboardSettings] = 'Y';
@@ -446,7 +712,7 @@ void main() {
       }
       await save('keyboard-$place');
     }
-    binding.options['phone-keyboard-place'] = 'bottom';
+    binding.options['phone-keyboard-place'] = 'floating';
     await tester.pumpWidget(const SizedBox());
     await show(tester,
         shot: key, keyboard: true, size: const Size(1080, 2400));

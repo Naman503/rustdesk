@@ -1,20 +1,29 @@
 package com.carriez.flutter_hbb
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
+import android.util.Base64
 import android.util.Log
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONObject
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.ArrayDeque
+import java.util.Locale
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import kotlin.concurrent.thread
 
 /**
@@ -32,11 +41,19 @@ object EarshotLink {
     private var channel: MethodChannel? = null
 
     @Volatile private var host: String? = null
+    /** Goes up with every connect and disconnect, so an old link's thread ends. Main thread writes. */
+    @Volatile private var generation = 0
     @Volatile private var socket: Socket? = null
     @Volatile private var out: DataOutputStream? = null
     @Volatile private var player: Player? = null
+    /** The Mac's random number for this connection. */
+    @Volatile private var nonce: ByteArray? = null
 
-    fun attach(messenger: BinaryMessenger) {
+    private var keyFile: File? = null
+
+    fun attach(context: Context, messenger: BinaryMessenger) {
+        // Not in Android's cloud backup: this key lets its holder control the Mac.
+        keyFile = File(context.noBackupFilesDir, "earshot-key")
         channel = MethodChannel(messenger, "earshot_link").also { ch ->
             ch.setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -47,6 +64,15 @@ object EarshotLink {
                         thread { send('S', JSONObject().put("audioFrom", mode).toString().toByteArray()) }
                         result.success(null)
                     }
+                    "input" -> {
+                        queueFrame('I', call.argument<String>("json") ?: "", call.argument<Boolean>("move") == true)
+                        result.success(null)
+                    }
+                    "fast" -> {
+                        queueFrame('Q', JSONObject().put("fast", call.argument<Boolean>("on") == true).toString())
+                        result.success(null)
+                    }
+                    "askControl" -> result.success(askControl())
                     "position" -> result.success(player?.position() ?: -1L)
                     "stats" -> result.success(player?.stats() ?: "")
                     else -> result.notImplemented()
@@ -59,46 +85,117 @@ object EarshotLink {
         main.post { channel?.invokeMethod(method, arg) }
     }
 
+    // MARK: control (Earshot takes input only from a phone that proves it holds the key
+    // the user allowed on the Mac)
+
+    private fun b64(b: ByteArray) = Base64.encodeToString(b, Base64.NO_WRAP)
+
+    private fun savedKey(): ByteArray? =
+        try { keyFile?.readBytes()?.takeIf { it.size == 32 } } catch (_: Exception) { null }
+
+    /** Asks the Mac to allow this phone. Returns the number the Mac shows too, or null. */
+    private fun askControl(): String? {
+        val n = nonce ?: return null
+        // The same key when asked twice, or the Mac could allow one we no longer have.
+        val key = savedKey() ?: ByteArray(32).also {
+            SecureRandom().nextBytes(it)
+            try {
+                keyFile?.writeBytes(it) ?: return null
+            } catch (e: Exception) {
+                Log.w(TAG, "can't keep the key: ${e.message}")
+                return null
+            }
+        }
+        queueFrame('K', JSONObject().put("key", b64(key)).toString())
+        val h = MessageDigest.getInstance("SHA-256").digest(key + n)
+        return "%06d".format(Locale.ROOT, (ByteBuffer.wrap(h).int.toLong() and 0xFFFFFFFFL) % 1000000)
+    }
+
+    private fun prove(nonce: ByteArray, to: DataOutputStream) {
+        val key = savedKey()
+        val proof = if (key == null) "" else {
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(SecretKeySpec(key, "HmacSHA256"))
+            mac.update("earshot-control-1".toByteArray())
+            b64(mac.doFinal(nonce))
+        }
+        send('C', JSONObject().put("proof", proof).toString().toByteArray(), to)
+    }
+
+    private class Frame(val type: Char, val payload: ByteArray, val move: Boolean)
+
+    private val outbox = ArrayDeque<Frame>()
+    private var sender: Thread? = null
+
+    /** Sends in order, off the main thread. While the network is stuck, only the last of
+     *  several pointer moves in a row is kept. */
+    private fun queueFrame(type: Char, json: String, move: Boolean = false) {
+        synchronized(outbox) {
+            if (socket == null) return
+            if (move && outbox.peekLast()?.move == true) outbox.removeLast()
+            outbox.addLast(Frame(type, json.toByteArray(), move))
+            (outbox as Object).notifyAll()
+            if (sender == null) sender = thread(name = "earshot-input", isDaemon = true) {
+                while (true) {
+                    val f = synchronized(outbox) {
+                        while (outbox.isEmpty()) (outbox as Object).wait()
+                        outbox.removeFirst()
+                    }
+                    send(f.type, f.payload)
+                }
+            }
+        }
+    }
+
     /** Keeps a link to Earshot on `h` until disconnect(), reconnecting every 3 s. */
     private fun connect(h: String) {
         if (h.isEmpty() || h == host) return
         disconnect()
         host = h
+        val mine = ++generation
         thread(name = "earshot-link") {
             var tries = 0   // quick at first: the Mac lets us in once the session is logged in
-            while (host == h) {
+            while (generation == mine) {
                 val s = Socket()
                 try {
                     s.tcpNoDelay = true
                     s.keepAlive = true
                     s.connect(InetSocketAddress(h, PORT), 3000)
-                    // The Mac pings every 2 s, so 10 s of nothing means the link is dead.
-                    s.soTimeout = 10000
-                    if (host != h) break
+                    // The Mac pings every 2 s, so 6 s of nothing means the link is dead:
+                    // input goes RustDesk's way until it's back.
+                    s.soTimeout = 6000
+                    if (generation != mine) break
                     socket = s
-                    out = DataOutputStream(s.getOutputStream())
+                    val o = DataOutputStream(s.getOutputStream())
+                    out = o
                     startPings(s)
-                    readLoop(DataInputStream(s.getInputStream().buffered(64 * 1024)))
+                    readLoop(DataInputStream(s.getInputStream().buffered(64 * 1024)), o)
                 } catch (e: Exception) {
-                    if (host == h) Log.d(TAG, "link: ${e.message}")
+                    if (generation == mine) Log.d(TAG, "link: ${e.message}")
                 } finally {
                     try { s.close() } catch (_: Exception) {}
                     // Only tidy up what is still this connection's (a newer one may have started).
                     if (socket === s) {
-                        socket = null
-                        out = null
+                        // What wasn't sent is dropped: a late click could hit something else.
+                        synchronized(outbox) {
+                            socket = null
+                            out = null
+                            nonce = null
+                            outbox.clear()
+                        }
                         player?.release()
                         player = null
                         emit("state", false)
                     }
                 }
-                if (host == h) Thread.sleep(if (tries++ < 15) 700 else 3000)
+                if (generation == mine) Thread.sleep(if (tries++ < 15) 700 else 3000)
             }
         }
     }
 
     private fun disconnect() {
         host = null
+        generation++
         try { socket?.close() } catch (_: Exception) {}
     }
 
@@ -113,8 +210,8 @@ object EarshotLink {
     }
 
     @Synchronized
-    private fun send(type: Char, payload: ByteArray) {
-        val o = out ?: return
+    private fun send(type: Char, payload: ByteArray, to: DataOutputStream? = out) {
+        val o = to ?: return
         try {
             o.writeByte(type.code)
             o.writeInt(payload.size)
@@ -123,7 +220,7 @@ object EarshotLink {
         } catch (_: Exception) {}
     }
 
-    private fun readLoop(input: DataInputStream) {
+    private fun readLoop(input: DataInputStream, output: DataOutputStream) {
         while (true) {
             val type = input.readUnsignedByte().toChar()
             val len = input.readInt()
@@ -136,6 +233,9 @@ object EarshotLink {
                     player?.release()
                     player = Player(j.optInt("rate", 24000))
                     emit("hello", String(payload))
+                    val n = Base64.decode(j.optString("nonce"), Base64.DEFAULT)
+                    nonce = n.takeIf { it.isNotEmpty() }
+                    if (n.isNotEmpty()) prove(n, output)
                 }
                 'A' -> {
                     val b = ByteBuffer.wrap(payload)
@@ -150,6 +250,8 @@ object EarshotLink {
                     emit("flush", null)
                 }
                 'M' -> emit("mode", String(payload))
+                'Z' -> emit("screen", String(payload))
+                'G' -> emit("control", String(payload))
                 // 'P': the Mac's keep-alive; nothing to do.
             }
         }

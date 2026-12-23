@@ -22,6 +22,7 @@ class PhoneDictation extends ChangeNotifier {
   /// How loud the voice is, 0 to 1.
   double level = 0;
   void Function(String text)? _onText;
+  VoidCallback? _afterwards;
 
   /// Goes up with every cancel, so a start still waiting for the permission is dropped.
   int _cancels = 0;
@@ -49,9 +50,23 @@ class PhoneDictation extends ChangeNotifier {
     }
   }
 
+  /// Does `action` now, or, while dictating, once the last words are typed.
+  void finishThen(VoidCallback action) {
+    if (!on) {
+      action();
+      return;
+    }
+    final stopping = _afterwards != null;
+    _afterwards = action;
+    ready = false;
+    notifyListeners();
+    if (!stopping) _ch.invokeMethod('stop');
+  }
+
   /// Stops at once and drops what was not typed yet.
   void cancel() {
     _cancels++;
+    _afterwards = null;
     if (!on) return;
     _onText = null;
     _ch.invokeMethod('cancel');
@@ -79,6 +94,9 @@ class PhoneDictation extends ChangeNotifier {
         _onText?.call(call.arguments as String);
       case 'stopped':
         _reset();
+        final afterwards = _afterwards;
+        _afterwards = null;
+        afterwards?.call();
         return;
       case 'error':
         final offline = call.arguments == 1 || call.arguments == 2;
@@ -127,6 +145,36 @@ class MicButton extends StatelessWidget {
             ),
           );
         },
+      );
+}
+
+/// Round see-through Enter: sends a chat message right after dictating it.
+class EnterButton extends StatelessWidget {
+  final VoidCallback onEnter;
+  const EnterButton({Key? key, required this.onEnter}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        label: 'Enter',
+        excludeSemantics: true,
+        child: Material(
+          color: Colors.black.withOpacity(0.45),
+          shape: const CircleBorder(side: BorderSide(color: Colors.white38)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              PhoneDictation.shared.finishThen(onEnter);
+            },
+            child: const SizedBox(
+              width: MicButton.size,
+              height: MicButton.size,
+              child:
+                  Icon(Icons.keyboard_return, size: 24, color: Colors.white),
+            ),
+          ),
+        ),
       );
 }
 

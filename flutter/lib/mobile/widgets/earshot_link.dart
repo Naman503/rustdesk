@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/mobile/widgets/fast_lane.dart';
 import 'package:flutter_hbb/models/model.dart';
 
 /// Earshot's voice straight from the Mac (EarshotLink.kt plays it), and the word
@@ -69,9 +70,18 @@ class EarshotLink extends ChangeNotifier {
       case 'state':
         if (call.arguments == false) {
           connected = false;
+          FastLane.shared.lost();
           _reset();
           notifyListeners();
         }
+      case 'screen':
+        final j = jsonDecode(call.arguments as String) as Map<String, dynamic>;
+        screenW = (j['screenW'] as num?)?.toDouble() ?? screenW;
+        screenH = (j['screenH'] as num?)?.toDouble() ?? screenH;
+        notifyListeners();
+      case 'control':
+        FastLane.shared.told(
+            jsonDecode(call.arguments as String) as Map<String, dynamic>);
       case 'mode':
         final j = jsonDecode(call.arguments as String) as Map<String, dynamic>;
         audioFrom = j['audioFrom'] as String? ?? audioFrom;

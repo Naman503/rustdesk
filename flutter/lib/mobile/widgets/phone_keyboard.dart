@@ -10,8 +10,9 @@ import 'package:flutter_hbb/models/platform_model.dart';
 const _kPlaceOption = 'phone-keyboard-place';
 const _kSeeThroughOption = 'phone-keyboard-see-through';
 const _kFloatOption = 'phone-keyboard-float-at';
+const _kSizeOption = 'phone-keyboard-float-size';
 
-enum KeyboardPlace { bottom, floating, split }
+enum KeyboardPlace { floating, bottom, split }
 
 enum _Mod { off, once, locked }
 
@@ -45,7 +46,7 @@ class PhoneKeyboard extends StatefulWidget {
   static KeyboardPlace get place {
     final saved = bind.mainGetLocalOption(key: _kPlaceOption);
     return KeyboardPlace.values.firstWhere((p) => p.name == saved,
-        orElse: () => KeyboardPlace.bottom);
+        orElse: () => KeyboardPlace.floating);
   }
 
   static double _keyHeight(Size area) =>
@@ -65,7 +66,12 @@ class _PhoneKeyboardState extends State<PhoneKeyboard> {
   late double _seeThrough =
       (double.tryParse(bind.mainGetLocalOption(key: _kSeeThroughOption)) ?? 0.5)
           .clamp(0.0, 0.9);
-  late Offset _floatAt = _savedFloat();
+
+  /// The floating keyboard, remembered for each way of holding the phone: where in the
+  /// free space (0 to 1 each way), how wide, and how tall its keys are.
+  bool? _upright;
+  Offset _floatAt = Offset.zero;
+  double _width = 0, _floatKey = 0;
   _Layer _layer = _Layer.letters;
   bool _tuning = false;
   final _mods = {for (final m in _modKeys.keys) m: _Mod.off};
@@ -127,15 +133,38 @@ class _PhoneKeyboardState extends State<PhoneKeyboard> {
     ],
   };
 
-  static Offset _savedFloat() {
+  String _option(String name) => _upright == true ? '$name-upright' : name;
+
+  Offset? _savedPair(String option) {
     final v = bind
-        .mainGetLocalOption(key: _kFloatOption)
+        .mainGetLocalOption(key: _option(option))
         .split(',')
         .map(double.tryParse)
         .toList();
     return v.length == 2 && v[0] != null && v[1] != null
-        ? Offset(v[0]!.clamp(0.0, 1.0), v[1]!.clamp(0.0, 1.0))
-        : const Offset(0.5, 0.9);
+        ? Offset(v[0]!, v[1]!)
+        : null;
+  }
+
+  void _loadFloating(bool upright) {
+    _upright = upright;
+    // Small, at the lower left: sideways that is mostly the empty space beside the picture.
+    final at = _savedPair(_kFloatOption) ?? Offset(0, upright ? 0.85 : 1);
+    _floatAt = Offset(at.dx.clamp(0.0, 1.0), at.dy.clamp(0.0, 1.0));
+    final size = _savedPair(_kSizeOption) ??
+        (upright ? const Offset(338, 36) : const Offset(330, 28));
+    _width = size.dx;
+    _floatKey = size.dy;
+  }
+
+  void _saveFloating() {
+    bind.mainSetLocalOption(
+        key: _option(_kFloatOption),
+        value: '${_floatAt.dx.toStringAsFixed(3)},'
+            '${_floatAt.dy.toStringAsFixed(3)}');
+    bind.mainSetLocalOption(
+        key: _option(_kSizeOption),
+        value: '${_width.round()},${_floatKey.toStringAsFixed(1)}');
   }
 
   bool _on(String mod) => _mods[mod] != _Mod.off;
@@ -167,15 +196,23 @@ class _PhoneKeyboardState extends State<PhoneKeyboard> {
           _Mod.values[(_mods[key]!.index + 1) % _Mod.values.length]);
       return;
     }
-    _send(key);
+    if (key == '⏎') {
+      // While dictating: first the last words, then Return.
+      final send = _sender(key);
+      PhoneDictation.shared.finishThen(() {
+        if (mounted) send();
+      });
+    } else {
+      _sender(key)();
+    }
     if (_mods.values.contains(_Mod.once)) {
       setState(() => _mods
           .updateAll((_, state) => state == _Mod.once ? _Mod.off : state));
     }
   }
 
-  void _send(String key) {
-    if (!widget.ffi.ffiModel.keyboard) return;
+  /// Sends `key` with the modifiers that are on now.
+  VoidCallback _sender(String key) {
     final shift = _on('⇧'), ctrl = _on('⌃'), alt = _on('⌥'), cmd = _on('⌘');
     final shortcut = ctrl || alt || cmd;
     var name = _named[key];
@@ -189,15 +226,18 @@ class _PhoneKeyboardState extends State<PhoneKeyboard> {
         sendShift = shortcut && shift;
       }
     }
-    bind.sessionInputKey(
-        sessionId: widget.ffi.sessionId,
-        name: name,
-        down: false,
-        press: true,
-        alt: alt,
-        ctrl: ctrl,
-        shift: sendShift,
-        command: cmd);
+    return () {
+      if (!widget.ffi.ffiModel.keyboard) return;
+      bind.sessionInputKey(
+          sessionId: widget.ffi.sessionId,
+          name: name!,
+          down: false,
+          press: true,
+          alt: alt,
+          ctrl: ctrl,
+          shift: sendShift,
+          command: cmd);
+    };
   }
 
   void _setPlace(KeyboardPlace p) {
@@ -217,12 +257,12 @@ class _PhoneKeyboardState extends State<PhoneKeyboard> {
         child: Row(children: [
           for (final (i, key) in keys.indexed) ...[
             if (i > 0) const SizedBox(width: PhoneKeyboard._gap),
-            Expanded(flex: _flex(key), child: _key(key)),
+            Expanded(flex: _flex(key), child: _key(key, height)),
           ],
         ]),
       );
 
-  Widget _key(String key) {
+  Widget _key(String key, double height) {
     final mod = _mods[key];
     final active = (mod != null && mod != _Mod.off) || (key == 'tune' && _tuning);
     Widget button(Widget face, {bool lit = false}) => _Key(
@@ -236,6 +276,7 @@ class _PhoneKeyboardState extends State<PhoneKeyboard> {
           onPress: () => _press(key),
           child: face,
         );
+    final iconSize = (height * 0.6).clamp(12.0, 24.0);
     // Icons, not characters: not every font has these symbols.
     final icon = switch (key) {
       'tune' => Icons.tune,
@@ -257,7 +298,7 @@ class _PhoneKeyboardState extends State<PhoneKeyboard> {
           final on = PhoneDictation.shared.on;
           return button(
               Icon(on ? Icons.stop : Icons.mic,
-                  size: 18, color: on ? Colors.redAccent : Colors.white));
+                  size: iconSize, color: on ? Colors.redAccent : Colors.white));
         },
       );
     }
@@ -271,18 +312,24 @@ class _PhoneKeyboardState extends State<PhoneKeyboard> {
     return button(
       Column(mainAxisSize: MainAxisSize.min, children: [
         if (icon != null)
-          Icon(icon, size: 18, color: Colors.white, shadows: shadows)
+          Icon(icon, size: iconSize, color: Colors.white, shadows: shadows)
         else
-          Text(
-            text,
-            maxLines: 1,
-            softWrap: false,
-            overflow: TextOverflow.visible,
-            textScaler: TextScaler.noScaling,
-            style: TextStyle(
-                fontSize: text.length == 1 ? 17 : 12,
-                color: Colors.white,
-                shadows: shadows),
+          // Words shrink to fit a narrow key.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              text,
+              maxLines: 1,
+              softWrap: false,
+              textScaler: TextScaler.noScaling,
+              style: TextStyle(
+                  height: 1.15,
+                  fontSize: text.length == 1
+                      ? (height * 0.55).clamp(12.0, 24.0)
+                      : (height * 0.38).clamp(9.0, 15.0),
+                  color: Colors.white,
+                  shadows: shadows),
+            ),
           ),
         // A line under a modifier that stays on.
         if (mod == _Mod.locked)
@@ -330,8 +377,8 @@ class _PhoneKeyboardState extends State<PhoneKeyboard> {
         borderRadius: BorderRadius.circular(12),
       ),
       child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
-        choice(KeyboardPlace.bottom, 'Bottom'),
         choice(KeyboardPlace.floating, 'Floating'),
+        choice(KeyboardPlace.bottom, 'Bottom'),
         if (canSplit) choice(KeyboardPlace.split, 'Split'),
         const Icon(Icons.opacity, size: 16, color: Colors.white70),
         SizedBox(
@@ -354,51 +401,106 @@ class _PhoneKeyboardState extends State<PhoneKeyboard> {
     );
   }
 
-  Widget _floating(Size area, double keyHeight) {
-    final width = min(500.0, area.width - 16);
-    final height = 24 +
-        PhoneKeyboard._rows * keyHeight +
-        (PhoneKeyboard._rows - 1) * PhoneKeyboard._gap +
-        2 * PhoneKeyboard._pad +
-        (_tuning ? 50 : 0);
-    final free = Size(
-        max(1, area.width - width), max(1, area.height - height));
-    return Positioned(
-      left: _floatAt.dx * free.width,
-      top: _floatAt.dy * free.height,
-      width: width,
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
+  static const double _bar = 26, _smallest = 240;
+
+  /// Everything but the keys themselves, top to bottom.
+  static const double _around = _bar +
+      (PhoneKeyboard._rows - 1) * PhoneKeyboard._gap +
+      2 * PhoneKeyboard._pad;
+
+  Widget _floating(Size area) {
+    final upright = area.height > area.width;
+    if (upright != _upright) _loadFloating(upright);
+    final width =
+        _width.clamp(min(_smallest, area.width), area.width).toDouble();
+    final tallest = max(20.0, (area.height - _around) / PhoneKeyboard._rows);
+    final keyHeight = _floatKey.clamp(20.0, min(60.0, tallest)).toDouble();
+    final height = _around + PhoneKeyboard._rows * keyHeight;
+    final free =
+        Size(max(1, area.width - width), max(1, area.height - height));
+    final left = _floatAt.dx * free.width, top = _floatAt.dy * free.height;
+
+    void move(Offset by) => setState(() => _floatAt = Offset(
+        (_floatAt.dx + by.dx / free.width).clamp(0.0, 1.0),
+        (_floatAt.dy + by.dy / free.height).clamp(0.0, 1.0)));
+
+    // From the top right corner; the bottom left one stays where it is.
+    void resize(Offset by) => setState(() {
+          final bottom = top + height;
+          _width = (width + by.dx)
+              .clamp(min(_smallest, area.width), max(_smallest, area.width - left))
+              .toDouble();
+          _floatKey = (keyHeight - by.dy / PhoneKeyboard._rows)
+              .clamp(
+                  20.0,
+                  max(20.0,
+                      min(60.0, (bottom - _around) / PhoneKeyboard._rows)))
+              .toDouble();
+          final w = max(1.0, area.width - _width);
+          final h = max(
+              1.0, area.height - _around - PhoneKeyboard._rows * _floatKey);
+          _floatAt = Offset((left / w).clamp(0.0, 1.0),
+              ((h - (area.height - bottom)) / h).clamp(0.0, 1.0));
+        });
+
+    Widget grip(String label, void Function(Offset) onDrag, Widget child) =>
         GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onPanUpdate: (d) => setState(() => _floatAt = Offset(
-              (_floatAt.dx + d.delta.dx / free.width).clamp(0.0, 1.0),
-              (_floatAt.dy + d.delta.dy / free.height).clamp(0.0, 1.0))),
-          onPanEnd: (_) => bind.mainSetLocalOption(
-              key: _kFloatOption,
-              value: '${_floatAt.dx.toStringAsFixed(3)},'
-                  '${_floatAt.dy.toStringAsFixed(3)}'),
-          child: Semantics(
-            label: 'Move keyboard',
-            child: SizedBox(
-              height: 24,
-              child: Center(
-                child: Container(
-                  width: 72,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: Colors.white70,
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: Colors.black38),
+          onPanUpdate: (d) => onDrag(d.delta),
+          onPanEnd: (_) => _saveFloating(),
+          child: Semantics(label: label, child: Center(child: child)),
+        );
+    const shadows = [Shadow(color: Colors.black, blurRadius: 4)];
+    return Stack(children: [
+      Positioned(
+        left: left,
+        top: top,
+        width: width,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          SizedBox(
+            height: _bar,
+            child: Row(children: [
+              const SizedBox(width: 44),
+              Expanded(
+                child: grip(
+                  'Move keyboard',
+                  move,
+                  Container(
+                    width: 72,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: Colors.white70,
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(color: Colors.black38),
+                    ),
                   ),
                 ),
               ),
-            ),
+              SizedBox(
+                width: 44,
+                height: _bar,
+                child: grip(
+                  'Resize keyboard',
+                  resize,
+                  const Icon(Icons.open_in_full,
+                      size: 18, color: Colors.white, shadows: shadows),
+                ),
+              ),
+            ]),
           ),
+          _keys(0, keyHeight),
+        ]),
+      ),
+      // On the other half of the screen, so it never covers the keys it changes.
+      if (_tuning)
+        Positioned(
+          left: 0,
+          right: 0,
+          top: _floatAt.dy >= 0.5 ? 4 : null,
+          bottom: _floatAt.dy >= 0.5 ? null : 4,
+          child: Center(child: _tuner(area.width >= 600)),
         ),
-        if (_tuning) _tuner(true),
-        _keys(0, keyHeight),
-      ]),
-    );
+    ]);
   }
 
   @override
@@ -410,7 +512,7 @@ class _PhoneKeyboardState extends State<PhoneKeyboard> {
         final keyHeight = PhoneKeyboard._keyHeight(area);
         final canSplit = area.width >= 600;
         if (_place == KeyboardPlace.floating) {
-          return Stack(children: [_floating(area, keyHeight)]);
+          return _floating(area);
         }
         final tuner = _tuning ? _tuner(canSplit) : const SizedBox.shrink();
         if (_place == KeyboardPlace.split && canSplit) {

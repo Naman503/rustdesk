@@ -3,6 +3,7 @@ import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/mobile/widgets/earshot_link.dart';
 import 'package:flutter_hbb/mobile/widgets/edge_scroll_strip.dart';
+import 'package:flutter_hbb/mobile/widgets/fast_lane.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 
@@ -153,6 +154,46 @@ class _SidePanelState extends State<SidePanel> {
         },
       );
 
+  /// Lit when on. Fast lane: taps and keys don't wait behind the picture.
+  /// Fast mode: a smaller picture, and desktops fade instead of slide.
+  Widget _speed() => AnimatedBuilder(
+        animation: FastLane.shared,
+        builder: (context, _) {
+          final lane = FastLane.shared;
+          const lit = Colors.lightGreenAccent;
+          return _section('Speed', [
+            _btn(
+              Icons.bolt,
+              lane.askingCode ?? 'Fast lane',
+              switch (lane.control) {
+                'ask' => lane.ask,
+                'on' => () {
+                    lane.setWanted(!lane.wanted);
+                    showToast(lane.wanted
+                        ? 'Taps and keys no longer wait for the picture'
+                        : 'Taps and keys go the usual way');
+                  },
+                _ => null,
+              },
+              color: lane.on ? lit : Colors.white,
+            ),
+            _btn(
+              Icons.speed,
+              'Fast mode',
+              lane.control == 'on'
+                  ? () {
+                      showToast(lane.fastMode
+                          ? 'Sharp picture again'
+                          : 'Smaller, softer picture until you disconnect');
+                      lane.setFastMode(!lane.fastMode);
+                    }
+                  : null,
+              color: lane.fastMode ? lit : Colors.white,
+            ),
+          ]);
+        },
+      );
+
   Widget _handle() => Align(
         alignment: Alignment.centerLeft,
         child: GestureDetector(
@@ -230,6 +271,7 @@ class _SidePanelState extends State<SidePanel> {
                               : 'Pointer: slide to move the pointer, tap to click');
                         }),
                     ]),
+                    if (canType && isMac) _speed(),
                     if (canType && isMac)
                       _section('Read aloud', [
                         _audioFrom(),
