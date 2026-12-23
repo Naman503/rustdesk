@@ -1829,7 +1829,7 @@ class InputModel {
   }
 
   void onPointDownImage(PointerDownEvent e) {
-    debugPrint("onPointDownImage ${e.kind}");
+    debugPrint("onPointDownImage ${e.kind} id=${e.pointer} dev=${e.device} t=${e.timeStamp.inMilliseconds} at=${e.position}");
     _stopFling = true;
     if (isDesktop) _queryOtherWindowCoords = true;
     _remoteWindowCoords = [];

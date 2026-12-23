@@ -2465,7 +2465,82 @@ class CanvasModel with ChangeNotifier {
     _y = (size.height - displayHeight * _scale) / 2;
     if (isMobile) {
       _moveToCenterCursor();
+      _keepOnScreen();
     }
+  }
+
+  /// Phone: space an open side panel covers on the left.
+  double mobileLeftInset = 0;
+
+  /// Phone: what the edge strips cover on the right and at the bottom.
+  static const double _rightStrip = 48, _bottomStrip = 44;
+  DateTime _lastTouchPan = DateTime.fromMillisecondsSinceEpoch(0);
+  Timer? _revealTimer;
+
+  /// Where a picture side may start in a view of `view`: centred while there is room
+  /// for it, else anywhere that leaves no empty space beyond `lead`/`trail` (what the
+  /// panel and strips cover, so nothing stays hidden under them).
+  @visibleForTesting
+  static double clampOffset(double offset, double view, double image,
+      {double lead = 0, double trail = 0}) {
+    final free = view - image;
+    if (free >= lead + trail) return free / 2;
+    final lo = min(free - trail, free / 2), hi = max(lead, free / 2);
+    return offset.clamp(lo, hi).toDouble();
+  }
+
+  void setMobileLeftInset(double v) {
+    mobileLeftInset = v;
+    _keepOnScreen();
+    notifyListeners();
+  }
+
+  void _keepOnScreen() {
+    final v = getSize();
+    final w = getDisplayWidth() * _scale, h = getDisplayHeight() * _scale;
+    if (w <= 0 || h <= 0 || v.width <= 0 || v.height <= 0) return;
+    _x = clampOffset(_x, v.width, w, lead: mobileLeftInset, trail: _rightStrip);
+    _y = clampOffset(_y, v.height, h, trail: _bottomStrip);
+  }
+
+  /// Phone, zoomed in: slides the picture so `r` (picture pixels) is in view, unless
+  /// the user moved it in the last 3 s.
+  void revealOnPhone(Rect r) {
+    if (!isMobile || _locked) return;
+    if (DateTime.now().difference(_lastTouchPan).inSeconds < 3) return;
+    final v = getSize();
+    final area = Rect.fromLTRB(
+        mobileLeftInset, 0, v.width - _rightStrip, v.height - _bottomStrip);
+    final at = Rect.fromLTWH(
+        _x + r.left * _scale, _y + r.top * _scale, r.width * _scale, r.height * _scale);
+    final w = getDisplayWidth() * _scale, h = getDisplayHeight() * _scale;
+    var tx = _x, ty = _y;
+    if (at.left < area.left || at.right > area.right) {
+      tx += area.left + area.width * 0.2 - at.left;
+    }
+    if (at.top < area.top || at.bottom > area.bottom) {
+      ty += area.top + area.height * 0.35 - at.top;
+    }
+    tx = clampOffset(tx, v.width, w, lead: mobileLeftInset, trail: _rightStrip);
+    ty = clampOffset(ty, v.height, h, trail: _bottomStrip);
+    if ((tx - _x).abs() < 1 && (ty - _y).abs() < 1) return;
+    _revealTimer?.cancel();
+    var step = 0;
+    _revealTimer = Timer.periodic(const Duration(milliseconds: 16), (t) {
+      step++;
+      final left = 12 - step;
+      _x += (tx - _x) / (left + 1);
+      _y += (ty - _y) / (left + 1);
+      if (left <= 0) t.cancel();
+      notifyListeners();
+    });
+  }
+
+  void _touchPanned() {
+    _lastTouchPan = DateTime.now();
+    _revealTimer?.cancel();
+    isMobileCanvasChanged = true;
+    _keepOnScreen();
   }
 
   tryUpdateScrollStyle(Duration duration, String? style) async {
@@ -2723,7 +2798,7 @@ class CanvasModel with ChangeNotifier {
   panX(double dx) {
     _x += dx;
     if (isMobile) {
-      isMobileCanvasChanged = true;
+      _touchPanned();
     }
     notifyListeners();
   }
@@ -2740,7 +2815,7 @@ class CanvasModel with ChangeNotifier {
   panY(double dy) {
     _y += dy;
     if (isMobile) {
-      isMobileCanvasChanged = true;
+      _touchPanned();
     }
     notifyListeners();
   }
@@ -2762,7 +2837,7 @@ class CanvasModel with ChangeNotifier {
     // _y_2 = focalPoint.dy - adjust - (focalPoint.dy - _y_1 - adjust) / s1 * s2
     _y = focalPoint.dy - adjust - (focalPoint.dy - _y - adjust) / s * _scale;
     if (isMobile) {
-      isMobileCanvasChanged = true;
+      _touchPanned();
     }
     notifyListeners();
   }
@@ -2787,6 +2862,7 @@ class CanvasModel with ChangeNotifier {
     _lastViewStyle = ViewStyle.defaultViewStyle();
     _timerMobileFocusCanvasCursor?.cancel();
     _timerMobileRestoreCanvasOffset?.cancel();
+    _revealTimer?.cancel();
     _offsetBeforeMobileSoftKeyboard = null;
     _scaleBeforeMobileSoftKeyboard = null;
   }

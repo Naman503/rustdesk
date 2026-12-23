@@ -65,6 +65,7 @@ object EarshotLink {
         disconnect()
         host = h
         thread(name = "earshot-link") {
+            var tries = 0   // quick at first: the Mac lets us in once the session is logged in
             while (host == h) {
                 val s = Socket()
                 try {
@@ -91,7 +92,7 @@ object EarshotLink {
                         emit("state", false)
                     }
                 }
-                if (host == h) Thread.sleep(3000)
+                if (host == h) Thread.sleep(if (tries++ < 15) 700 else 3000)
             }
         }
     }
@@ -174,6 +175,7 @@ object EarshotLink {
         private val marks = ArrayDeque<Mark>()
         private var rebuffering = true
         private var underruns = 0
+        private var ranDry = false
         private var dropped = 0
 
         private fun newTrack(): AudioTrack {
@@ -213,7 +215,8 @@ object EarshotLink {
                 if (c == null) {
                     // Ran dry and the track has played everything: wait for a new head start.
                     if (!rebuffering && head() >= written) {
-                        synchronized(lock) { if (queue.isEmpty()) { rebuffering = true; underruns++ } }
+                        synchronized(lock) { if (queue.isEmpty()) { rebuffering = true; underruns++; ranDry = true } }
+                        if (ranDry) { ranDry = false; Log.i(TAG, "ran dry (or reading over): ${stats()}") }
                     }
                     continue
                 }

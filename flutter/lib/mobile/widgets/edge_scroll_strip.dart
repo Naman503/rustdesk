@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
-import 'package:flutter_hbb/mobile/widgets/earshot_link.dart';
 
 const _kScrollReversedOption = 'phone-edge-scroll-reversed';
 
@@ -164,106 +163,6 @@ class _EdgeDesktopStripState extends State<EdgeDesktopStrip> {
         alignment: Alignment.bottomCenter,
         child: _stripLine(active: _active, vertical: false),
       ),
-    );
-  }
-}
-
-
-/// Earshot (read-aloud app on the Mac) controls. Each button sends Earshot's own Mac
-/// shortcut (Ctrl+Option+key). Tap the speaker button to show or hide the bar.
-class EarshotBar extends StatefulWidget {
-  final FFI ffi;
-  const EarshotBar({Key? key, required this.ffi}) : super(key: key);
-
-  @override
-  State<EarshotBar> createState() => _EarshotBarState();
-}
-
-class _EarshotBarState extends State<EarshotBar> {
-  bool _open = false;
-
-  void _send(String key) {
-    final ffi = widget.ffi;
-    if (ffi.ffiModel.isPeerAndroid || !ffi.ffiModel.keyboard) return;
-    debugPrint("earshot -> Ctrl+Option+$key");
-    bind.sessionInputKey(
-        sessionId: ffi.sessionId,
-        name: key,
-        down: false,
-        press: true,
-        alt: true,
-        ctrl: true,
-        shift: false,
-        command: false);
-  }
-
-  Widget _btn(IconData icon, String tip, String key) => IconButton(
-        tooltip: tip,
-        visualDensity: VisualDensity.compact,
-        iconSize: 22,
-        color: Colors.white,
-        icon: Icon(icon),
-        onPressed: () => _send(key),
-      );
-
-  @override
-  Widget build(BuildContext context) {
-    final toggle = IconButton(
-      tooltip: 'Earshot',
-      iconSize: 22,
-      color: Colors.white,
-      icon: Icon(_open ? Icons.close : Icons.record_voice_over),
-      onPressed: () => setState(() => _open = !_open),
-    );
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.black.withOpacity(0.55),
-        borderRadius: BorderRadius.circular(24),
-      ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        toggle,
-        if (_open) const _AudioFromButton(),
-        if (_open) ...[
-          _btn(Icons.play_arrow, 'Smart read', 'VK_R'),
-          _btn(Icons.ads_click, 'Read from pointer', 'VK_A'),
-          _btn(Icons.pause, 'Pause / resume', 'VK_P'),
-          _btn(Icons.stop, 'Stop', 'VK_S'),
-          _btn(Icons.skip_previous, 'Previous sentence', 'VK_LEFT'),
-          _btn(Icons.skip_next, 'Next sentence', 'VK_RIGHT'),
-          _btn(Icons.remove, 'Slower', 'VK_DOWN'),
-          _btn(Icons.add, 'Faster', 'VK_UP'),
-          _btn(Icons.content_paste, 'Read clipboard', 'VK_C'),
-        ],
-      ]),
-    );
-  }
-}
-
-/// Where Earshot is heard: on the phone (Mac silent) or on the Mac. Grey while
-/// Earshot isn't linked (its voice then comes through RustDesk's own sound).
-class _AudioFromButton extends StatelessWidget {
-  const _AudioFromButton();
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: EarshotLink.shared,
-      builder: (context, _) {
-        final link = EarshotLink.shared;
-        final onPhone = link.audioFrom == 'phone';
-        return IconButton(
-          tooltip: !link.connected
-              ? 'Earshot not linked'
-              : onPhone
-                  ? 'Heard on the phone (Mac silent). Tap for the Mac'
-                  : 'Heard on the Mac. Tap for the phone',
-          visualDensity: VisualDensity.compact,
-          iconSize: 22,
-          color: link.connected ? (onPhone ? Colors.lightGreenAccent : Colors.white) : Colors.white38,
-          icon: Icon(onPhone ? Icons.phone_android : Icons.laptop_mac),
-          onPressed: link.connected ? () => link.setAudioFrom(onPhone ? 'mac' : 'phone') : null,
-        );
-      },
     );
   }
 }

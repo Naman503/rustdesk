@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/models/model.dart';
 
 /// Earshot's voice straight from the Mac (EarshotLink.kt plays it), and the word
@@ -94,6 +95,14 @@ class EarshotLink extends ChangeNotifier {
     _ticker = null;
   }
 
+  void _keepInView(Rect r) {
+    final image = gFFI.imageModel.image;
+    if (image == null || screenW <= 0) return;
+    final px = image.width / screenW;
+    gFFI.canvasModel.revealOnPhone(
+        Rect.fromLTWH(r.left * px, r.top * px, r.width * px, r.height * px));
+  }
+
   /// ~30 times a second while words wait: light the last one the playback has reached.
   void _startTicker() {
     _ticker ??= Timer.periodic(const Duration(milliseconds: 33), (_) async {
@@ -111,6 +120,7 @@ class EarshotLink extends ChangeNotifier {
       }
       if (next != null && next != current) {
         current = next;
+        _keepInView(next);
         notifyListeners();
       }
       // Nothing more to light and 2 s past the last word: the reading is over.
