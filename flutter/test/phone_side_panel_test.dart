@@ -138,6 +138,23 @@ void main() {
     ]);
   });
 
+  testWidgets('keeps only the essential reading buttons', (tester) async {
+    await show(tester);
+    for (final label in ['Read', 'Pause', 'Stop']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    for (final label in [
+      'Back',
+      'Next',
+      'Slower',
+      'Faster',
+      'At pointer',
+      'Copied'
+    ]) {
+      expect(find.text(label), findsNothing);
+    }
+  });
+
   testWidgets('fits beside the picture, folds away and stays folded',
       (tester) async {
     await show(tester);

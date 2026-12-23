@@ -236,16 +236,6 @@ class _SidePanelState extends State<SidePanel> {
                         _btn(Icons.play_arrow, 'Read', () => _earshot('VK_R')),
                         _btn(Icons.pause, 'Pause', () => _earshot('VK_P')),
                         _btn(Icons.stop, 'Stop', () => _earshot('VK_S')),
-                        _btn(Icons.skip_previous, 'Back',
-                            () => _earshot('VK_LEFT')),
-                        _btn(Icons.skip_next, 'Next',
-                            () => _earshot('VK_RIGHT')),
-                        _btn(Icons.remove, 'Slower', () => _earshot('VK_DOWN')),
-                        _btn(Icons.add, 'Faster', () => _earshot('VK_UP')),
-                        _btn(Icons.ads_click, 'At pointer',
-                            () => _earshot('VK_A')),
-                        _btn(Icons.content_paste_go, 'Copied',
-                            () => _earshot('VK_C')),
                       ]),
                     if (canType && isMac)
                       _section('Desktops', [
