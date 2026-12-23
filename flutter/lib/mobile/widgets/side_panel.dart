@@ -182,6 +182,10 @@ class _SidePanelState extends State<SidePanel> {
     final canType = ffi.ffiModel.keyboard && !ffi.ffiModel.viewOnly;
     final isMac = ffi.ffiModel.pi.platform == kPeerPlatformMacOS;
     final touch = ffi.ffiModel.touchMode;
+    // Settings an administrator can hide, as in the bar this panel replaced.
+    bool shown(String key) => bind.mainGetBuildinOption(key: key) != 'Y';
+    final showDisplay = shown(kOptionHideToolbarDisplaySettings);
+    final showInput = canType && shown(kOptionHideToolbarKeyboardSettings);
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
@@ -216,7 +220,7 @@ class _SidePanelState extends State<SidePanel> {
                     _section('Control', [
                       if (canType)
                         _btn(Icons.keyboard, 'Keyboard', widget.onKeyboard),
-                      if (canType)
+                      if (showInput)
                         _btn(touch ? Icons.touch_app : Icons.mouse,
                             touch ? 'Touch' : 'Pointer', () {
                           widget.onToggleTouchMode();
@@ -272,8 +276,9 @@ class _SidePanelState extends State<SidePanel> {
                             () => _key('VK_ESCAPE')),
                       ]),
                     _section('Session', [
-                      _btn(Icons.tv, 'Display', widget.onDisplay),
-                      if (canType)
+                      if (showDisplay)
+                        _btn(Icons.tv, 'Display', widget.onDisplay),
+                      if (showInput)
                         _btn(Icons.help_outline, 'Gestures', widget.onGestures),
                       _btn(Icons.chat_bubble_outline, 'Chat', widget.onChat),
                       _btn(Icons.more_horiz, 'More', widget.onMore),

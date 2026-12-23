@@ -21,6 +21,10 @@ class _Binding extends Fake implements RustdeskImpl {
       options[key] ?? '';
 
   @override
+  String mainGetBuildinOption({required String key, dynamic hint}) =>
+      options[key] ?? '';
+
+  @override
   Future<void> mainSetLocalOption(
       {required String key, required String value, dynamic hint}) async {
     options[key] = value;
@@ -147,6 +151,16 @@ void main() {
     await tester.tap(find.byIcon(Icons.chevron_right));
     await tester.pump();
     expect(find.text('Read'), findsOneWidget);
+  });
+
+  testWidgets('hides what an administrator hid', (tester) async {
+    binding.options[kOptionHideToolbarDisplaySettings] = 'Y';
+    binding.options[kOptionHideToolbarKeyboardSettings] = 'Y';
+    await show(tester);
+    for (final label in ['Display', 'Pointer', 'Gestures']) {
+      expect(find.text(label), findsNothing);
+    }
+    expect(find.text('Keyboard'), findsOneWidget);
   });
 
   // PANEL_SHOT=<dir> writes pictures of the panel, to look at without a phone.
