@@ -372,17 +372,22 @@ void main() {
     }
 
     await show(tester);
-    // The microphone permission is asked through the app's own channel.
-    PhoneDictation.shared
-      ..on = true
-      ..notifyListeners();
-    await tester.pump();
-    expect(find.byIcon(Icons.stop), findsNWidgets(2));
+    // Leaving while the permission is still being asked must not open the mic.
+    final asking = PhoneDictation.shared.toggle(binding.keys.add);
+    PhoneDictation.shared.cancel();
+    await asking;
+    expect(calls, isEmpty);
+    expect(PhoneDictation.shared.on, isFalse);
+
     await tester.tap(find.byType(MicButton));
     await tester.pump();
-    expect(calls, ['stop']);
     await fromPhone('partial', 'hello wor');
     expect(PhoneDictation.shared.partial, 'hello wor');
+    await fromPhone('text', 'hello world');
+    expect(binding.keys, ['hello world']);
+    await tester.tap(find.byType(MicButton));
+    await tester.pump();
+    expect(calls, ['start', 'stop']);
     await fromPhone('stopped');
     expect(PhoneDictation.shared.on, isFalse);
     expect(PhoneDictation.shared.partial, '');

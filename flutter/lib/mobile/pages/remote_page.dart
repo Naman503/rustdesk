@@ -649,7 +649,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       : 0;
 
   void _typeDictated(String text) {
-    if (!_canType || !inputModel.keyboardInputAllowed) return;
+    if (!mounted || !_canType || !inputModel.keyboardInputAllowed) return;
     bind.sessionInputString(sessionId: sessionId, value: '$text ');
   }
 

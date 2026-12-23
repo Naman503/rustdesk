@@ -23,6 +23,9 @@ class PhoneDictation extends ChangeNotifier {
   double level = 0;
   void Function(String text)? _onText;
 
+  /// Goes up with every cancel, so a start still waiting for the permission is dropped.
+  int _cancels = 0;
+
   Future<void> toggle(void Function(String text) onText) async {
     if (on) {
       ready = false;
@@ -30,12 +33,13 @@ class PhoneDictation extends ChangeNotifier {
       await _ch.invokeMethod('stop');
       return;
     }
+    final cancels = _cancels;
     if (!await AndroidPermissionManager.check(kRecordAudio) &&
         !await AndroidPermissionManager.request(kRecordAudio)) {
       showToast('Dictation needs the microphone permission');
       return;
     }
-    if (on) return;
+    if (on || cancels != _cancels) return;
     _onText = onText;
     on = true;
     notifyListeners();
@@ -47,6 +51,7 @@ class PhoneDictation extends ChangeNotifier {
 
   /// Stops at once and drops what was not typed yet.
   void cancel() {
+    _cancels++;
     if (!on) return;
     _onText = null;
     _ch.invokeMethod('cancel');
