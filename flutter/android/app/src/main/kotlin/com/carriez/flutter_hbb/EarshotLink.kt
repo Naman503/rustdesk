@@ -14,7 +14,10 @@ import org.json.JSONObject
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -49,11 +52,12 @@ object EarshotLink {
     /** The Mac's random number for this connection. */
     @Volatile private var nonce: ByteArray? = null
 
-    private var keyFile: File? = null
+    /** One key per Mac, so no other computer can use a proof meant for that one. */
+    private var keyDir: File? = null
 
     fun attach(context: Context, messenger: BinaryMessenger) {
-        // Not in Android's cloud backup: this key lets its holder control the Mac.
-        keyFile = File(context.noBackupFilesDir, "earshot-key")
+        // Not in Android's cloud backup: these keys let their holder control the Mac.
+        keyDir = context.noBackupFilesDir
         channel = MethodChannel(messenger, "earshot_link").also { ch ->
             ch.setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -90,17 +94,35 @@ object EarshotLink {
 
     private fun b64(b: ByteArray) = Base64.encodeToString(b, Base64.NO_WRAP)
 
-    private fun savedKey(): ByteArray? =
-        try { keyFile?.readBytes()?.takeIf { it.size == 32 } } catch (_: Exception) { null }
+    private fun keyFile(mac: InetAddress): File? = keyDir?.let { File(it, "earshot-key-${mac.hostAddress}") }
+
+    private fun savedKey(mac: InetAddress): ByteArray? =
+        try { keyFile(mac)?.readBytes()?.takeIf { it.size == 32 } } catch (_: Exception) { null }
+
+    /**
+     * True when both ends are Tailscale's (100.64.0.0/10, through its tunnel). Tailscale then
+     * encrypts the link and vouches for which computer is on the other end; without it, this
+     * link must carry nothing.
+     */
+    private fun overTailscale(s: Socket): Boolean {
+        fun ours(a: InetAddress?): Boolean {
+            val b = (a as? Inet4Address)?.address ?: return false
+            return b[0].toInt() == 100 && (b[1].toInt() and 0xC0) == 64
+        }
+        // Phone networks use these addresses too, so the way there has to be the tunnel.
+        return ours(s.inetAddress) && ours(s.localAddress) &&
+            NetworkInterface.getByInetAddress(s.localAddress)?.name?.startsWith("tun") == true
+    }
 
     /** Asks the Mac to allow this phone. Returns the number the Mac shows too, or null. */
     private fun askControl(): String? {
         val n = nonce ?: return null
+        val mac = socket?.inetAddress ?: return null
         // The same key when asked twice, or the Mac could allow one we no longer have.
-        val key = savedKey() ?: ByteArray(32).also {
+        val key = savedKey(mac) ?: ByteArray(32).also {
             SecureRandom().nextBytes(it)
             try {
-                keyFile?.writeBytes(it) ?: return null
+                keyFile(mac)?.writeBytes(it) ?: return null
             } catch (e: Exception) {
                 Log.w(TAG, "can't keep the key: ${e.message}")
                 return null
@@ -111,13 +133,13 @@ object EarshotLink {
         return "%06d".format(Locale.ROOT, (ByteBuffer.wrap(h).int.toLong() and 0xFFFFFFFFL) % 1000000)
     }
 
-    private fun prove(nonce: ByteArray, to: DataOutputStream) {
-        val key = savedKey()
+    private fun prove(nonce: ByteArray, mac: InetAddress, to: DataOutputStream) {
+        val key = savedKey(mac)
         val proof = if (key == null) "" else {
-            val mac = Mac.getInstance("HmacSHA256")
-            mac.init(SecretKeySpec(key, "HmacSHA256"))
-            mac.update("earshot-control-1".toByteArray())
-            b64(mac.doFinal(nonce))
+            val hmac = Mac.getInstance("HmacSHA256")
+            hmac.init(SecretKeySpec(key, "HmacSHA256"))
+            hmac.update("earshot-control-1".toByteArray())
+            b64(hmac.doFinal(nonce))
         }
         send('C', JSONObject().put("proof", proof).toString().toByteArray(), to)
     }
@@ -165,11 +187,12 @@ object EarshotLink {
                     // input goes RustDesk's way until it's back.
                     s.soTimeout = 6000
                     if (generation != mine) break
+                    if (!overTailscale(s)) throw IllegalStateException("not over Tailscale")
                     socket = s
                     val o = DataOutputStream(s.getOutputStream())
                     out = o
                     startPings(s)
-                    readLoop(DataInputStream(s.getInputStream().buffered(64 * 1024)), o)
+                    readLoop(DataInputStream(s.getInputStream().buffered(64 * 1024)), o, s.inetAddress)
                 } catch (e: Exception) {
                     if (generation == mine) Log.d(TAG, "link: ${e.message}")
                 } finally {
@@ -220,7 +243,7 @@ object EarshotLink {
         } catch (_: Exception) {}
     }
 
-    private fun readLoop(input: DataInputStream, output: DataOutputStream) {
+    private fun readLoop(input: DataInputStream, output: DataOutputStream, mac: InetAddress) {
         while (true) {
             val type = input.readUnsignedByte().toChar()
             val len = input.readInt()
@@ -235,7 +258,7 @@ object EarshotLink {
                     emit("hello", String(payload))
                     val n = Base64.decode(j.optString("nonce"), Base64.DEFAULT)
                     nonce = n.takeIf { it.isNotEmpty() }
-                    if (n.isNotEmpty()) prove(n, output)
+                    if (n.isNotEmpty()) prove(n, mac, output)
                 }
                 'A' -> {
                     val b = ByteBuffer.wrap(payload)
@@ -251,7 +274,12 @@ object EarshotLink {
                 }
                 'M' -> emit("mode", String(payload))
                 'Z' -> emit("screen", String(payload))
-                'G' -> emit("control", String(payload))
+                'G' -> {
+                    val j = JSONObject(String(payload))
+                    // Only a Mac this phone was allowed on gets its taps and typing.
+                    if (j.optString("control") == "on" && savedKey(mac) == null) j.put("control", "ask")
+                    emit("control", j.toString())
+                }
                 // 'P': the Mac's keep-alive; nothing to do.
             }
         }
