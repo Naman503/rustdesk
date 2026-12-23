@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -25,7 +26,9 @@ import '../../models/shortcut_model.dart';
 import '../../utils/image.dart';
 import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
+import '../widgets/dictation.dart';
 import '../widgets/edge_scroll_strip.dart';
+import '../widgets/phone_keyboard.dart';
 import '../widgets/earshot_link.dart';
 import '../widgets/side_panel.dart';
 
@@ -105,6 +108,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   final FocusNode _mobileFocusNode = FocusNode();
   final FocusNode _physicalFocusNode = FocusNode();
   var _showEdit = false; // use soft keyboard
+  var _showMacKeyboard = false; // the app's own see-through keyboard
 
   Worker? _waylandKeyboardGateWorker;
   bool _waylandKeyboardGateInitialized = false;
@@ -191,6 +195,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   @override
   Future<void> dispose() async {
     EarshotLink.shared.disconnect(this);
+    PhoneDictation.shared.cancel();
     HardwareKeyboard.instance.removeHandler(_handleLocalKeyEvent);
     WidgetsBinding.instance.removeObserver(this);
     // Close the session up-front. `gFFI.close()` below only calls `sessionClose`
@@ -232,6 +237,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       trySyncClipboard();
+    } else if (state == AppLifecycleState.paused) {
+      PhoneDictation.shared.cancel();
     }
   }
 
@@ -607,7 +614,13 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Widget getSidePanel() => SidePanel(
         ffi: gFFI,
         onDisconnect: () => clientClose(sessionId, gFFI),
-        onKeyboard: openKeyboard,
+        onKeyboard: () {
+          if (gFFI.ffiModel.pi.platform == kPeerPlatformMacOS) {
+            setState(() => _showMacKeyboard = true);
+          } else {
+            openKeyboard();
+          }
+        },
         onDisplay: () {
           setState(() => _showEdit = false);
           showOptions(context, widget.id, gFFI.dialogManager);
@@ -628,6 +641,18 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         },
       );
 
+  bool get _canType => gFFI.ffiModel.keyboard && !gFFI.ffiModel.viewOnly;
+
+  /// How much of the bottom the app's own keyboard covers.
+  double get _keyboardCover => _showMacKeyboard
+      ? PhoneKeyboard.coveredHeight(MediaQuery.of(context).size)
+      : 0;
+
+  void _typeDictated(String text) {
+    if (!_canType || !inputModel.keyboardInputAllowed) return;
+    bind.sessionInputString(sessionId: sessionId, value: '$text ');
+  }
+
   void _toggleTouchMode() {
     gFFI.ffiModel.toggleTouchMode();
     bind.mainSetLocalOption(
@@ -645,29 +670,57 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   // stack. The mouse-mode virtual mouse stays inside the region: see getBodyForMobile.
   Widget withKeyHelpTools(Widget body) => Stack(children: [
         Positioned.fill(child: body),
-        // One-finger scroll strip on the right edge (outside the canvas gesture region).
+        // One-finger scroll pad on the right (outside the canvas gesture region).
         if (!inputModel.isPhysicalMouse.value)
-          Positioned(
-            top: 0,
-            bottom: 0,
-            right: 0,
-            width: EdgeScrollStrip.width,
-            child: EdgeScrollStrip(ffi: gFFI),
+          Positioned.fill(
+            bottom: math.max(_keyboardCover, MicButton.size + 8),
+            child: ScrollPad(ffi: gFFI),
           ),
-        // One-finger desktop switching pad at the bottom.
-        if (!inputModel.isPhysicalMouse.value)
+        // Desktop switching pad and mic; the keyboard has its own mic when it covers them.
+        if (_keyboardCover == 0) ...[
           Positioned(
-            right: EdgeScrollStrip.width,
-            bottom: 0,
-            width: EdgeDesktopStrip.width,
-            height: EdgeDesktopStrip.height,
-            child: EdgeDesktopStrip(ffi: gFFI),
+            right: ScrollPad.edge,
+            bottom: 6,
+            child: Row(children: [
+              if (!inputModel.isPhysicalMouse.value)
+                SizedBox(
+                  width: EdgeDesktopStrip.width,
+                  height: EdgeDesktopStrip.height,
+                  child: EdgeDesktopStrip(ffi: gFFI),
+                ),
+              const SizedBox(width: 8),
+              if (isAndroid && _canType) MicButton(onText: _typeDictated),
+            ]),
           ),
+        ],
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: _keyboardCover + MicButton.size + 14,
+          child: const Center(child: DictationBubble()),
+        ),
         // Controls: a see-through panel on the left, away while typing.
         if (gFFI.ffiModel.pi.displays.isNotEmpty &&
             !_showGestureHelp &&
+            !_showMacKeyboard &&
             !(keyboardVisibilityController.isVisible && _showEdit))
           Positioned(top: 0, bottom: 0, left: 0, child: getSidePanel()),
+        if (_showMacKeyboard)
+          Positioned.fill(
+            left: 6,
+            right: 6,
+            bottom: 4,
+            child: PhoneKeyboard(
+              ffi: gFFI,
+              onClose: () => setState(() => _showMacKeyboard = false),
+              onPhoneKeyboard: () {
+                setState(() => _showMacKeyboard = false);
+                openKeyboard();
+              },
+              onPlaceChanged: () => setState(() {}),
+              onDictated: _typeDictated,
+            ),
+          ),
         Obx(() {
           final chatKeyboardRequested =
               gFFI.chatModel.softKeyboardRequested.value;

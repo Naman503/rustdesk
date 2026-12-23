@@ -92,6 +92,7 @@ class MainActivity : FlutterActivity() {
         )
         initFlutterChannel(flutterMethodChannel!!)
         EarshotLink.attach(flutterEngine.dartExecutor.binaryMessenger)
+        Dictation.attach(this, flutterEngine.dartExecutor.binaryMessenger)
         thread {
             try {
                 setCodecInfo()
