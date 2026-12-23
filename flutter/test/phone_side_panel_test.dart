@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/generated_bridge.dart';
+import 'package:flutter_hbb/mobile/widgets/edge_scroll_strip.dart';
 import 'package:flutter_hbb/mobile/widgets/side_panel.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
@@ -118,6 +119,13 @@ void main() {
               onMore: nop,
             ),
           ),
+          Positioned(
+            right: EdgeScrollStrip.width,
+            bottom: 0,
+            width: EdgeDesktopStrip.width,
+            height: EdgeDesktopStrip.height,
+            child: EdgeDesktopStrip(ffi: ffi),
+          ),
         ]),
       ),
     ));
@@ -165,9 +173,22 @@ void main() {
     expect(find.text('Read'), findsNothing);
     expect(ffi.canvasModel.mobileLeftInset, 0);
     expect(binding.options['phone-side-panel-closed'], 'Y');
-    await tester.tap(find.byIcon(Icons.chevron_right));
+    await tester.tap(find.descendant(
+        of: find.byType(SidePanel),
+        matching: find.byIcon(Icons.chevron_right)));
     await tester.pump();
     expect(find.text('Read'), findsOneWidget);
+  });
+
+  testWidgets('one swipe on the bottom pad moves one desktop', (tester) async {
+    await show(tester);
+    final pad = find.byType(EdgeDesktopStrip);
+    expect(tester.getSize(pad).width, EdgeDesktopStrip.width);
+    await tester.drag(pad, const Offset(-120, 0));
+    await tester.drag(pad, const Offset(120, 0));
+    await tester.drag(pad, const Offset(20, 0));
+    await tester.pumpAndSettle();
+    expect(binding.keys, ['ctrl+alt+cmd+VK_RIGHT', 'ctrl+alt+cmd+VK_LEFT']);
   });
 
   testWidgets('hides what an administrator hid', (tester) async {

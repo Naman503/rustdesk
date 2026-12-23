@@ -22,14 +22,10 @@ void sendDesktopGestureKey(FFI ffi, String key) {
       command: true);
 }
 
-Widget _stripLine({required bool active, required bool vertical}) =>
-    AnimatedContainer(
+Widget _stripLine({required bool active}) => AnimatedContainer(
       duration: const Duration(milliseconds: 150),
-      width: vertical ? (active ? 14 : 10) : null,
-      height: vertical ? null : (active ? 14 : 10),
-      margin: vertical
-          ? const EdgeInsets.only(right: 4, top: 16, bottom: 16)
-          : const EdgeInsets.only(bottom: 4, left: 16, right: 8),
+      width: active ? 14 : 10,
+      margin: const EdgeInsets.only(right: 4, top: 16, bottom: 16),
       decoration: BoxDecoration(
         color: Colors.white.withOpacity(active ? 0.6 : 0.28),
         borderRadius: BorderRadius.circular(7),
@@ -100,13 +96,13 @@ class _EdgeScrollStripState extends State<EdgeScrollStrip> {
       onPanCancel: () => _setActive(false),
       child: Align(
         alignment: Alignment.centerRight,
-        child: _stripLine(active: _active, vertical: true),
+        child: _stripLine(active: _active),
       ),
     );
   }
 }
 
-/// A thin strip along the bottom edge of the remote view for switching desktops with
+/// A small see-through pad at the bottom of the remote view for switching desktops with
 /// one finger (the phone keeps 3+ finger touches for its own gestures):
 /// swipe left -> desktop on the right, swipe right -> desktop on the left (like the
 /// trackpad), swipe up -> Mission Control, swipe down -> App windows.
@@ -114,7 +110,9 @@ class EdgeDesktopStrip extends StatefulWidget {
   final FFI ffi;
   const EdgeDesktopStrip({Key? key, required this.ffi}) : super(key: key);
 
-  /// Touch height of the strip (logical pixels).
+  /// Touch size of the pad (logical pixels). It sits right of the middle, so the Mac's
+  /// Dock stays free to tap.
+  static const double width = 150;
   static const double height = 44;
 
   @override
@@ -161,7 +159,27 @@ class _EdgeDesktopStripState extends State<EdgeDesktopStrip> {
       onPanCancel: () => _setActive(false),
       child: Align(
         alignment: Alignment.bottomCenter,
-        child: _stripLine(active: _active, vertical: false),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          height: 30,
+          margin: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          decoration: BoxDecoration(
+            color: _active
+                ? Colors.white.withOpacity(0.35)
+                : Colors.black.withOpacity(0.45),
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(color: Colors.white38),
+          ),
+          child: const Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Icon(Icons.chevron_left, size: 18, color: Colors.white),
+              Icon(Icons.desktop_mac, size: 15, color: Colors.white70),
+              Icon(Icons.chevron_right, size: 18, color: Colors.white),
+            ],
+          ),
+        ),
       ),
     );
   }
