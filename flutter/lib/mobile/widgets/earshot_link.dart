@@ -6,7 +6,9 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/mobile/widgets/desktop_buttons.dart';
 import 'package:flutter_hbb/mobile/widgets/fast_lane.dart';
+import 'package:flutter_hbb/mobile/widgets/mac_room.dart';
 import 'package:flutter_hbb/models/model.dart';
 
 /// Earshot's voice straight from the Mac (EarshotLink.kt plays it), and the word
@@ -39,6 +41,8 @@ class EarshotLink extends ChangeNotifier {
     final ip = host.split(':').first;
     if (!RegExp(r'^\d+\.\d+\.\d+\.\d+$').hasMatch(ip)) return;
     _owner = owner;
+    // The page before may still be closing: nothing of it goes on here.
+    MacRoom.shared.off();
     _ch.invokeMethod('connect', {'host': ip});
   }
 
@@ -48,6 +52,8 @@ class EarshotLink extends ChangeNotifier {
     _ch.invokeMethod('disconnect');
     _reset();
     connected = false;
+    MacDesktops.shared.unknown();
+    MacRoom.shared.off();
     notifyListeners();
   }
 
@@ -67,21 +73,32 @@ class EarshotLink extends ChangeNotifier {
         connected = true;
         _reset();
         notifyListeners();
-      case 'state':
-        if (call.arguments == false) {
-          connected = false;
-          FastLane.shared.lost();
-          _reset();
-          notifyListeners();
-        }
+      case 'lost':
+        connected = false;
+        FastLane.shared.lost();
+        MacDesktops.shared.unknown();
+        MacRoom.shared
+            .lost(Duration(milliseconds: (call.arguments as num).toInt()));
+        _reset();
+        notifyListeners();
       case 'screen':
         final j = jsonDecode(call.arguments as String) as Map<String, dynamic>;
         screenW = (j['screenW'] as num?)?.toDouble() ?? screenW;
         screenH = (j['screenH'] as num?)?.toDouble() ?? screenH;
         notifyListeners();
+      case 'desktop':
+        final j = jsonDecode(call.arguments as String) as Map<String, dynamic>;
+        MacDesktops.shared.told((j['at'] as num?)?.toInt() ?? 0,
+            (j['count'] as num?)?.toInt() ?? 0);
       case 'control':
-        FastLane.shared.told(
+        final j = jsonDecode(call.arguments as String) as Map<String, dynamic>;
+        FastLane.shared.told(j);
+        MacRoom.shared.controlTold((j['stops'] as num?)?.toInt() ?? 0);
+      case 'room':
+        MacRoom.shared.told(
             jsonDecode(call.arguments as String) as Map<String, dynamic>);
+      case 'picture':
+        MacRoom.shared.show(call.arguments as Uint8List);
       case 'mode':
         final j = jsonDecode(call.arguments as String) as Map<String, dynamic>;
         audioFrom = j['audioFrom'] as String? ?? audioFrom;

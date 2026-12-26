@@ -6,6 +6,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import io.flutter.plugin.common.BinaryMessenger
@@ -42,6 +43,7 @@ object EarshotLink {
     private const val PORT = 47120
     private val main = Handler(Looper.getMainLooper())
     private var channel: MethodChannel? = null
+    private var screen: BinaryMessenger? = null
 
     @Volatile private var host: String? = null
     /** Goes up with every connect and disconnect, so an old link's thread ends. Main thread writes. */
@@ -49,6 +51,12 @@ object EarshotLink {
     @Volatile private var socket: Socket? = null
     @Volatile private var out: DataOutputStream? = null
     @Volatile private var player: Player? = null
+    /** The Mac's microphone, while Listen is on. Link thread only, but released from others. */
+    @Volatile private var micPlayer: Player? = null
+    @Volatile private var micWanted = false
+    @Volatile private var micMuted = false
+    /** When the Mac last sent anything on this link, or 0. Link thread only. */
+    @Volatile private var heardAt = 0L
     /** The Mac's random number for this connection. */
     @Volatile private var nonce: ByteArray? = null
 
@@ -56,6 +64,10 @@ object EarshotLink {
     private var keyDir: File? = null
 
     fun attach(context: Context, messenger: BinaryMessenger) {
+        // A new screen starts from nothing; an old one's link could play on unseen.
+        disconnect()
+        screen = messenger
+        micMuted = false
         // Not in Android's cloud backup: these keys let their holder control the Mac.
         keyDir = context.noBackupFilesDir
         channel = MethodChannel(messenger, "earshot_link").also { ch ->
@@ -76,6 +88,19 @@ object EarshotLink {
                         queueFrame('Q', JSONObject().put("fast", call.argument<Boolean>("on") == true).toString())
                         result.success(null)
                     }
+                    "room" -> {
+                        micWanted = call.argument<Boolean>("mic") == true
+                        queueFrame('R', JSONObject().put("camera", call.argument<Boolean>("camera") == true)
+                            .put("mic", micWanted).put("n", call.argument<Number>("n"))
+                            .put("stops", call.argument<Number>("stops")).toString())
+                        if (!micWanted) stopMic()
+                        result.success(null)
+                    }
+                    "muteMic" -> {
+                        micMuted = call.argument<Boolean>("on") == true
+                        if (micMuted) stopMic()
+                        result.success(null)
+                    }
                     "askControl" -> result.success(askControl())
                     "position" -> result.success(player?.position() ?: -1L)
                     "stats" -> result.success(player?.stats() ?: "")
@@ -83,6 +108,11 @@ object EarshotLink {
                 }
             }
         }
+    }
+
+    private fun stopMic() {
+        micPlayer?.release()
+        micPlayer = null
     }
 
     private fun emit(method: String, arg: Any?) {
@@ -188,6 +218,7 @@ object EarshotLink {
                     s.soTimeout = 6000
                     if (generation != mine) break
                     if (!overTailscale(s)) throw IllegalStateException("not over Tailscale")
+                    heardAt = 0
                     socket = s
                     val o = DataOutputStream(s.getOutputStream())
                     out = o
@@ -208,7 +239,13 @@ object EarshotLink {
                         }
                         player?.release()
                         player = null
-                        emit("state", false)
+                        micWanted = false
+                        stopMic()
+                        // Only a link that worked: every refused try would count as another loss.
+                        // With how long ago the Mac was last heard, sleep included.
+                        val at = heardAt
+                        if (at != 0L) emit("lost", SystemClock.elapsedRealtime() - at)
+                        heardAt = 0
                     }
                 }
                 if (generation == mine) Thread.sleep(if (tries++ < 15) 700 else 3000)
@@ -216,9 +253,16 @@ object EarshotLink {
         }
     }
 
+    /** That screen is closing. A newer one may already have its own link. */
+    fun detach(messenger: BinaryMessenger?) {
+        if (messenger != null && messenger === screen) disconnect()
+    }
+
     private fun disconnect() {
         host = null
         generation++
+        micWanted = false
+        stopMic()
         try { socket?.close() } catch (_: Exception) {}
     }
 
@@ -244,17 +288,24 @@ object EarshotLink {
     }
 
     private fun readLoop(input: DataInputStream, output: DataOutputStream, mac: InetAddress) {
+        var rate = 24000
         while (true) {
             val type = input.readUnsignedByte().toChar()
             val len = input.readInt()
             if (len < 0 || len > (1 shl 20)) throw IllegalStateException("bad frame $len")
             val payload = ByteArray(len)
             input.readFully(payload)
+            // The Mac pings every 2 s: a long gap means the phone slept, and what is read now
+            // is old. The link then counts as lost since the last time it was really heard.
+            val t = SystemClock.elapsedRealtime()
+            if (heardAt != 0L && t - heardAt > 12_000) throw IllegalStateException("the phone slept")
+            heardAt = t
             when (type) {
                 'H' -> {
                     val j = JSONObject(String(payload))
                     player?.release()
-                    player = Player(j.optInt("rate", 24000))
+                    rate = j.optInt("rate", 24000)
+                    player = Player(rate, rate * 3 / 2)   // 1.5 s: more means we fell behind
                     emit("hello", String(payload))
                     val n = Base64.decode(j.optString("nonce"), Base64.DEFAULT)
                     nonce = n.takeIf { it.isNotEmpty() }
@@ -267,6 +318,22 @@ object EarshotLink {
                     b.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm)
                     player?.push(pos, pcm)
                 }
+                'L' -> if (micWanted && !micMuted) {
+                    val b = ByteBuffer.wrap(payload)
+                    val pos = b.long
+                    val pcm = ShortArray((len - 8) / 2)
+                    b.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm)
+                    // Live: rather lose a little than fall behind.
+                    val p = micPlayer ?: Player(rate, rate * 6 / 10).also { micPlayer = it }
+                    p.push(pos, pcm)
+                    // Switched off by the other thread just now.
+                    if (!micWanted || micMuted) stopMic()
+                }
+                'V' -> {
+                    send('Y', ByteArray(0), output)
+                    emit("picture", payload)
+                }
+                'R' -> emit("room", String(payload))
                 'W' -> emit("word", String(payload))
                 'F' -> {
                     player?.flush(JSONObject(String(payload)).optLong("pos", -1))
@@ -274,6 +341,7 @@ object EarshotLink {
                 }
                 'M' -> emit("mode", String(payload))
                 'Z' -> emit("screen", String(payload))
+                'D' -> emit("desktop", String(payload))
                 'G' -> {
                     val j = JSONObject(String(payload))
                     // Only a Mac this phone was allowed on gets its taps and typing.
@@ -289,7 +357,7 @@ object EarshotLink {
      * Plays the stream. Starts (and restarts after running dry) only once 250 ms is
      * queued, so short network stalls are absorbed instead of heard.
      */
-    private class Player(private val rate: Int) {
+    private class Player(private val rate: Int, private val maxQueued: Int) {
         private class Chunk(val pos: Long, val pcm: ShortArray)
         private class Mark(val written: Long, val pos: Long)
 
@@ -299,7 +367,6 @@ object EarshotLink {
         private var flushRequested = false
         @Volatile private var running = true
         private val startAt = rate / 4            // 250 ms head start
-        private val maxQueued = rate * 3 / 2      // 1.5 s: more means we fell behind
         @Volatile private var track = newTrack()
         private var written = 0L
         private val marks = ArrayDeque<Mark>()

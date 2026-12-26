@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/mobile/widgets/earshot_link.dart';
+import 'package:flutter_hbb/mobile/widgets/desktop_buttons.dart';
 import 'package:flutter_hbb/mobile/widgets/edge_scroll_strip.dart';
 import 'package:flutter_hbb/mobile/widgets/fast_lane.dart';
+import 'package:flutter_hbb/mobile/widgets/mac_room.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 
@@ -115,6 +117,20 @@ class _SidePanelState extends State<SidePanel> {
     );
   }
 
+  Widget _desktop(IconData icon, String label, {required bool right}) =>
+      AnimatedBuilder(
+        animation: MacDesktops.shared,
+        builder: (context, _) {
+          final d = MacDesktops.shared;
+          return _btn(
+              icon,
+              label,
+              (right ? d.hasRight : d.hasLeft)
+                  ? () => d.go(widget.ffi, right: right)
+                  : null);
+        },
+      );
+
   Widget _section(String title, List<Widget> buttons) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Column(
@@ -194,9 +210,47 @@ class _SidePanelState extends State<SidePanel> {
         },
       );
 
+  /// The Mac's camera and microphone. Lit when on.
+  Widget _room() => AnimatedBuilder(
+        animation: Listenable.merge([MacRoom.shared, FastLane.shared]),
+        builder: (context, _) {
+          final r = MacRoom.shared;
+          final can = FastLane.shared.control != 'off';
+          const lit = Colors.lightGreenAccent;
+          return _section('At the Mac', [
+            _btn(Icons.videocam, 'Camera',
+                can || r.camera ? r.toggleCamera : null,
+                color: r.camera ? lit : Colors.white),
+            _btn(Icons.hearing, 'Listen', can || r.mic ? r.toggleMic : null,
+                color: r.mic ? lit : Colors.white),
+          ]);
+        },
+      );
+
+  bool get _macControls =>
+      ffi.ffiModel.keyboard &&
+      !ffi.ffiModel.viewOnly &&
+      ffi.ffiModel.pi.platform == kPeerPlatformMacOS;
+
   Widget _handle() => Align(
         alignment: Alignment.centerLeft,
-        child: GestureDetector(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Keeps the arrow in the middle.
+            if (_macControls) const SizedBox(height: ListenButton.size),
+            _arrow(),
+            if (_macControls)
+              const Padding(
+                padding: EdgeInsets.only(left: 4),
+                child: ListenButton(),
+              ),
+          ],
+        ),
+      );
+
+  Widget _arrow() => GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => _setOpen(true),
           onHorizontalDragEnd: (_) => _setOpen(true),
@@ -214,8 +268,7 @@ class _SidePanelState extends State<SidePanel> {
                   size: 20, color: Colors.white),
             ),
           ),
-        ),
-      );
+        );
 
   @override
   Widget build(BuildContext context) {
@@ -272,6 +325,7 @@ class _SidePanelState extends State<SidePanel> {
                         }),
                     ]),
                     if (canType && isMac) _speed(),
+                    if (canType && isMac) _room(),
                     if (canType && isMac)
                       _section('Read aloud', [
                         _audioFrom(),
@@ -281,10 +335,8 @@ class _SidePanelState extends State<SidePanel> {
                       ]),
                     if (canType && isMac)
                       _section('Desktops', [
-                        _btn(Icons.arrow_back, 'Left',
-                            () => sendDesktopGestureKey(ffi, 'VK_LEFT')),
-                        _btn(Icons.arrow_forward, 'Right',
-                            () => sendDesktopGestureKey(ffi, 'VK_RIGHT')),
+                        _desktop(Icons.arrow_back, 'Left', right: false),
+                        _desktop(Icons.arrow_forward, 'Right', right: true),
                         _btn(Icons.grid_view, 'All',
                             () => sendDesktopGestureKey(ffi, 'VK_UP')),
                         _btn(Icons.filter_none, 'App',

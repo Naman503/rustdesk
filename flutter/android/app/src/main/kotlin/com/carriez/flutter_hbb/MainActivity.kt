@@ -267,6 +267,7 @@ class MainActivity : FlutterActivity() {
         // which must not tear down a live session.
         if (isFinishing) {
             FFI.closeAllSessions()
+            EarshotLink.detach(flutterEngine?.dartExecutor?.binaryMessenger)
         }
         mainService?.let {
             unbindService(serviceConnection)

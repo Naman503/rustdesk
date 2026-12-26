@@ -27,10 +27,12 @@ import '../../utils/image.dart';
 import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
 import '../widgets/dictation.dart';
+import '../widgets/desktop_buttons.dart';
 import '../widgets/edge_scroll_strip.dart';
 import '../widgets/phone_keyboard.dart';
 import '../widgets/earshot_link.dart';
 import '../widgets/fast_lane.dart';
+import '../widgets/mac_room.dart';
 import '../widgets/side_panel.dart';
 
 final initText = '1' * 1024;
@@ -685,18 +687,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
             bottom: math.max(_keyboardCover, MicButton.size + 8),
             child: ScrollPad(ffi: gFFI),
           ),
-        // Desktop switching pad and mic; the keyboard has its own mic when it covers them.
+        // Desktop buttons and mic; the keyboard has its own mic when it covers them.
         if (_keyboardCover == 0) ...[
           Positioned(
             right: ScrollPad.edge,
             bottom: 6,
             child: Row(children: [
               if (!inputModel.isPhysicalMouse.value)
-                SizedBox(
-                  width: EdgeDesktopStrip.width,
-                  height: EdgeDesktopStrip.height,
-                  child: EdgeDesktopStrip(ffi: gFFI),
-                ),
+                DesktopButtons(ffi: gFFI),
               const SizedBox(width: 8),
               if (isAndroid && _canType) ...[
                 MicButton(onText: _typeDictated),
@@ -718,6 +716,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
             !_showMacKeyboard &&
             !(keyboardVisibilityController.isVisible && _showEdit))
           Positioned(top: 0, bottom: 0, left: 0, child: getSidePanel()),
+        const Positioned.fill(child: CameraWindow()),
         if (_showMacKeyboard)
           Positioned.fill(
             left: 6,

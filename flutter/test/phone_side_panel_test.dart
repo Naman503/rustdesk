@@ -8,9 +8,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/generated_bridge.dart' hide Display;
 import 'package:flutter_hbb/mobile/widgets/dictation.dart';
+import 'package:flutter_hbb/mobile/widgets/desktop_buttons.dart';
 import 'package:flutter_hbb/mobile/widgets/edge_scroll_strip.dart';
 import 'package:flutter_hbb/mobile/widgets/fast_lane.dart';
 import 'package:flutter_hbb/mobile/widgets/phone_keyboard.dart';
+import 'package:flutter_hbb/mobile/widgets/mac_room.dart';
 import 'package:flutter_hbb/mobile/widgets/side_panel.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
@@ -156,17 +158,14 @@ void main() {
               right: ScrollPad.edge,
               bottom: 6,
               child: Row(children: [
-                SizedBox(
-                  width: EdgeDesktopStrip.width,
-                  height: EdgeDesktopStrip.height,
-                  child: EdgeDesktopStrip(ffi: ffi),
-                ),
+                DesktopButtons(ffi: ffi),
                 const SizedBox(width: 8),
                 MicButton(onText: binding.keys.add),
                 const SizedBox(width: 8),
                 EnterButton(onEnter: () => binding.keys.add('Enter')),
               ]),
             ),
+          const Positioned.fill(child: CameraWindow()),
           if (keyboard)
             Positioned.fill(
               left: 6,
@@ -234,15 +233,54 @@ void main() {
     expect(find.text('Read'), findsOneWidget);
   });
 
-  testWidgets('one swipe on the bottom pad moves one desktop', (tester) async {
+  testWidgets('desktop buttons go grey where there is no desktop',
+      (tester) async {
+    final d = MacDesktops.shared;
+    addTearDown(d.unknown);
     await show(tester);
-    final pad = find.byType(EdgeDesktopStrip);
-    expect(tester.getSize(pad).width, EdgeDesktopStrip.width);
-    await tester.drag(pad, const Offset(-120, 0));
-    await tester.drag(pad, const Offset(120, 0));
-    await tester.drag(pad, const Offset(20, 0));
-    await tester.pumpAndSettle();
-    expect(binding.keys, ['ctrl+alt+cmd+VK_RIGHT', 'ctrl+alt+cmd+VK_LEFT']);
+    final left = find.bySemanticsLabel('Desktop to the left');
+    final right = find.bySemanticsLabel('Desktop to the right');
+    const l = 'ctrl+alt+cmd+VK_LEFT', r = 'ctrl+alt+cmd+VK_RIGHT';
+    Future<void> tap(Finder f) async {
+      await tester.tap(f);
+      await tester.pump();
+    }
+
+    // Not known: both work.
+    await tap(left);
+    await tap(right);
+    expect(binding.keys, [l, r]);
+
+    // The first of three: nothing to the left.
+    binding.keys.clear();
+    d.told(0, 3);
+    await tester.pump();
+    await tap(left);
+    expect(binding.keys, isEmpty);
+    // Quick taps stop at the last one, before the Mac has said anything.
+    await tap(right);
+    await tap(right);
+    await tap(right);
+    expect(binding.keys, [r, r]);
+    // An answer on the way there doesn't open the button again.
+    d.told(1, 3);
+    await tester.pump();
+    await tap(right);
+    expect(binding.keys, [r, r]);
+    d.told(2, 3);
+    await tester.pump();
+    expect((d.hasLeft, d.hasRight), (true, false));
+
+    // The Mac didn't switch: back to where it really is.
+    await tap(left);
+    await tap(left);
+    expect(d.hasLeft, false);
+    await tester.pump(const Duration(seconds: 4));
+    expect((d.hasLeft, d.hasRight), (true, false));
+
+    // A desktop was added on the right.
+    d.told(2, 4);
+    expect(d.hasRight, true);
   });
 
   Finder kb(String label) => find.descendant(
@@ -659,6 +697,148 @@ void main() {
     expect(bolt(), Colors.lightGreenAccent);
   });
 
+  group('camera and Listen', () {
+    const ch = MethodChannel('earshot_link');
+    final room = MacRoom.shared, lane = FastLane.shared;
+    final sent = <String>[];
+    var last = 0, time = DateTime(2026);
+
+    Future<void> start(WidgetTester tester) async {
+      sent.clear();
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(ch,
+          (c) async {
+        if (c.method == 'room') {
+          final a = c.arguments;
+          last = a['n'];
+          sent.add('${a['camera']},${a['mic']} after ${a['stops']}');
+        }
+        return null;
+      });
+      room.now = () => time;
+      addTearDown(() {
+        room.off();
+        room.now = DateTime.now;
+        lane.lost();
+      });
+      await show(tester);
+    }
+
+    void control(String state, {int stops = 1}) {
+      lane.told({'control': state});
+      room.controlTold(stops);
+    }
+
+    void answer(String camera, String mic, {int? to, int stops = 1}) => room
+        .told({'camera': camera, 'mic': mic, 'n': to ?? last, 'stops': stops});
+
+    Future<void> tap(WidgetTester tester, Finder f) async {
+      await tester.pump();
+      await tester.ensureVisible(f);
+      await tester.tap(f);
+      await tester.pump();
+    }
+
+    testWidgets('only for an allowed phone, and Listen without the panel',
+        (tester) async {
+      await start(tester);
+      await tap(tester, find.text('Camera'));
+      await tap(tester, find.text('Listen'));
+      expect(sent, isEmpty, reason: 'this phone is not allowed yet');
+
+      control('on');
+      await tap(tester, find.text('Camera'));
+      expect(sent, ['true,false after 1']);
+      expect(find.text('Starting the camera…'), findsOneWidget);
+      answer('ask', 'off');
+      await tester.pump();
+      expect(find.text('Click Allow on the Mac'), findsOneWidget);
+
+      await tap(tester, find.byTooltip('Hide panel'));
+      await tap(tester, find.bySemanticsLabel('Listen to the Mac'));
+      expect(sent.last, 'true,true after 1');
+      expect(find.bySemanticsLabel('Stop listening'), findsOneWidget);
+      await tap(tester, find.bySemanticsLabel('Turn off the camera'));
+      expect(sent.last, 'false,true after 1');
+
+      // Leaving the page.
+      room.off();
+      expect(sent.last, 'false,false after 1');
+      // No longer allowed.
+      room.toggleMic();
+      control('ask');
+      expect(room.mic, false);
+      expect(sent.last, 'false,false after 1');
+    });
+
+    testWidgets('a late answer never leaves the camera on unseen',
+        (tester) async {
+      await start(tester);
+      control('on');
+      room.toggleMic();
+      final first = last;
+      room.toggleCamera();
+      answer('off', 'on', to: first);
+      expect(room.camera, true);
+      expect(sent.last, 'true,true after 1');
+      room.toggleCamera();
+      answer('on', 'on', to: last - 1);
+      expect(room.camera, false);
+    });
+
+    testWidgets('comes back after a hiccup, not after a longer loss',
+        (tester) async {
+      await start(tester);
+      control('on');
+      room.toggleCamera();
+      room.toggleMic();
+      answer('on', 'on');
+      void drop({Duration ago = Duration.zero}) {
+        lane.lost();
+        room.lost(ago);
+      }
+
+      drop();
+      time = time.add(const Duration(seconds: 5));
+      // Switched off meanwhile: the other one still comes back.
+      room.toggleCamera();
+      sent.clear();
+      control('on');
+      expect(sent, ['false,true after 1']);
+
+      // Losing it again and again doesn't start the 30 s anew.
+      for (var i = 0; i < 4; i++) {
+        drop();
+        time = time.add(const Duration(seconds: 10));
+      }
+      control('on');
+      expect(room.mic, false);
+      expect(sent.last, 'false,false after 1');
+
+      // The phone slept: what counts is when the Mac was last heard.
+      room.toggleMic();
+      drop(ago: const Duration(hours: 1));
+      control('on');
+      expect(room.mic, false);
+
+      // Never back: off by itself.
+      room.toggleMic();
+      drop();
+      await tester.pump(const Duration(seconds: 31));
+      expect(room.mic, false);
+
+      // Turned off on the Mac while the link was down.
+      control('on');
+      room.toggleMic();
+      drop();
+      control('on', stops: 2);
+      expect(room.mic, false);
+      // A new tap works.
+      room.toggleMic();
+      expect(sent.last, 'false,true after 2');
+      room.off();
+    });
+  });
+
   testWidgets('hides what an administrator hid', (tester) async {
     binding.options[kOptionHideToolbarDisplaySettings] = 'Y';
     binding.options[kOptionHideToolbarKeyboardSettings] = 'Y';
@@ -686,6 +866,8 @@ void main() {
       }
     });
     final key = GlobalKey();
+    MacDesktops.shared.told(0, 3);
+    addTearDown(MacDesktops.shared.unknown);
     await show(tester, shot: key);
     Future<void> save(String name) => tester.runAsync(() async {
           final b =
@@ -702,6 +884,17 @@ void main() {
     await tester.tap(find.byTooltip('Hide panel'));
     await tester.pump();
     await save('panel-folded');
+    // With a camera picture, both on.
+    FastLane.shared.told({'control': 'on'});
+    addTearDown(FastLane.shared.lost);
+    addTearDown(MacRoom.shared.off);
+    MacRoom.shared.toggleCamera();
+    MacRoom.shared.toggleMic();
+    await tester.runAsync(() async => MacRoom.shared.show(
+        await File('$dir/camera.jpg').readAsBytes()));
+    await tester.pump();
+    await save('camera');
+    MacRoom.shared.off();
     for (final place in ['bottom', 'floating', 'split']) {
       binding.options['phone-keyboard-place'] = place;
       await tester.pumpWidget(const SizedBox());
