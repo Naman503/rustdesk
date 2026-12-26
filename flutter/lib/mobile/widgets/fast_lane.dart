@@ -9,7 +9,41 @@ import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:uuid/uuid.dart';
 
 const _kLaneOffOption = 'phone-fast-lane-off';
-const _kFastModeOption = 'phone-fast-mode';
+const _kFastModeOption = 'phone-fast-mode'; // before there were choices
+const _kPictureOption = 'phone-picture';
+
+/// How the Mac's picture is sent: its size, its quality (RustDesk's percentage) and how
+/// many pictures a second at most.
+class Picture {
+  final String size; // full, medium or small
+  final int quality, fps;
+  const Picture(this.size, this.quality, this.fps);
+
+  static const sharp = Picture('full', 50, 30);
+  static const balanced = Picture('medium', 33, 30);
+  static const fast = Picture('small', 25, 30);
+  static const fastest = Picture('small', 12, 60);
+
+  static Picture? parse(String s) {
+    final p = s.split(',');
+    if (p.length != 3 || !const {'full', 'medium', 'small'}.contains(p[0])) {
+      return null;
+    }
+    final q = int.tryParse(p[1]), f = int.tryParse(p[2]);
+    return q == null || f == null ? null : Picture(p[0], q, f);
+  }
+
+  Picture copyWith({String? size, int? quality, int? fps}) =>
+      Picture(size ?? this.size, quality ?? this.quality, fps ?? this.fps);
+
+  @override
+  String toString() => '$size,$quality,$fps';
+  @override
+  bool operator ==(Object other) =>
+      other is Picture && other.toString() == toString();
+  @override
+  int get hashCode => toString().hashCode;
+}
 
 /// Taps, scrolling and keys straight to Earshot on the Mac. RustDesk sends them over the
 /// same connection as the picture, so there they wait behind it, for seconds on slow Wi-Fi.
@@ -27,6 +61,9 @@ class FastLane extends ChangeNotifier {
 
   /// The Mac is sending a smaller picture and fades between desktops.
   bool fastMode = false;
+
+  /// Chosen on this phone. Null: never chosen, RustDesk's own settings.
+  Picture? picture;
 
   /// Switched off on this phone: input goes RustDesk's usual way.
   bool wanted = true;
@@ -55,6 +92,10 @@ class FastLane extends ChangeNotifier {
     _held.clear();
     _slowAt = null;
     wanted = bind.mainGetLocalOption(key: _kLaneOffOption) != 'Y';
+    picture = Picture.parse(bind.mainGetLocalOption(key: _kPictureOption)) ??
+        (bind.mainGetLocalOption(key: _kFastModeOption) == 'Y'
+            ? Picture.fast
+            : null);
   }
 
   void detach(UuidValue session) {
@@ -86,13 +127,8 @@ class FastLane extends ChangeNotifier {
     control = j['control'] as String? ?? 'off';
     fastMode = j['fast'] == true;
     askingCode = null;
-    // Fast mode stays as it was left; the Mac undoes it whenever the phone leaves.
-    if (was != 'on' &&
-        control == 'on' &&
-        !fastMode &&
-        bind.mainGetLocalOption(key: _kFastModeOption) == 'Y') {
-      _ch.invokeMethod('fast', {'on': true});
-    }
+    // The size stays as chosen; the Mac undoes it whenever the phone leaves.
+    if (was != 'on' && control == 'on') _sendSize();
     notifyListeners();
   }
 
@@ -113,9 +149,27 @@ class FastLane extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setFastMode(bool v) {
-    bind.mainSetLocalOption(key: _kFastModeOption, value: v ? 'Y' : '');
-    _ch.invokeMethod('fast', {'on': v});
+  /// RustDesk keeps quality and pictures a second for the next time by itself.
+  void setPicture(Picture p) {
+    final session = _session;
+    if (session == null) return;
+    final was = picture;
+    picture = p;
+    bind.mainSetLocalOption(key: _kPictureOption, value: '$p');
+    if (p.quality != was?.quality) {
+      bind.sessionSetCustomImageQuality(sessionId: session, value: p.quality);
+    }
+    if (p.fps != was?.fps) {
+      bind.sessionSetCustomFps(sessionId: session, fps: p.fps);
+    }
+    if (control == 'on') _sendSize();
+    notifyListeners();
+  }
+
+  void _sendSize() {
+    final size = picture?.size ?? 'full';
+    if (size == 'full' && !fastMode) return;
+    _ch.invokeMethod('fast', {'on': size != 'full', 'size': size});
   }
 
   bool _send(Map<String, Object> event, {bool move = false}) {

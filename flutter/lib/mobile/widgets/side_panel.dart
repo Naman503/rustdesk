@@ -6,6 +6,8 @@ import 'package:flutter_hbb/mobile/widgets/desktop_buttons.dart';
 import 'package:flutter_hbb/mobile/widgets/edge_scroll_strip.dart';
 import 'package:flutter_hbb/mobile/widgets/fast_lane.dart';
 import 'package:flutter_hbb/mobile/widgets/mac_room.dart';
+import 'package:flutter_hbb/mobile/widgets/read_button.dart';
+import 'package:flutter_hbb/mobile/widgets/speed_choices.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 
@@ -171,7 +173,7 @@ class _SidePanelState extends State<SidePanel> {
       );
 
   /// Lit when on. Fast lane: taps and keys don't wait behind the picture.
-  /// Fast mode: a smaller picture, and desktops fade instead of slide.
+  /// Fast mode: how small and soft a picture, and desktops fade instead of slide.
   Widget _speed() => AnimatedBuilder(
         animation: FastLane.shared,
         builder: (context, _) {
@@ -196,15 +198,11 @@ class _SidePanelState extends State<SidePanel> {
             _btn(
               Icons.speed,
               'Fast mode',
-              lane.control == 'on'
-                  ? () {
-                      showToast(lane.fastMode
-                          ? 'Sharp picture again'
-                          : 'Smaller, softer picture until you disconnect');
-                      lane.setFastMode(!lane.fastMode);
-                    }
-                  : null,
-              color: lane.fastMode ? lit : Colors.white,
+              () => showSpeedChoices(context, ffi, SidePanel.width),
+              color: lane.fastMode ||
+                      (lane.picture ?? Picture.sharp) != Picture.sharp
+                  ? lit
+                  : Colors.white,
             ),
           ]);
         },
@@ -239,12 +237,12 @@ class _SidePanelState extends State<SidePanel> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Keeps the arrow in the middle.
-            if (_macControls) const SizedBox(height: ListenButton.size),
+            if (_macControls) const SizedBox(height: ReadButton.size),
             _arrow(),
             if (_macControls)
-              const Padding(
-                padding: EdgeInsets.only(left: 4),
-                child: ListenButton(),
+              Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: ReadButton(onKey: _earshot),
               ),
           ],
         ),

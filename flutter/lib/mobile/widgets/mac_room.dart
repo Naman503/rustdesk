@@ -216,47 +216,6 @@ class MacRoom extends ChangeNotifier with WidgetsBindingObserver {
   }
 }
 
-/// Round see-through button to hear the Mac's microphone, for when the panel is closed.
-class ListenButton extends StatelessWidget {
-  const ListenButton({Key? key}) : super(key: key);
-
-  static const double size = 44;
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-        animation: Listenable.merge([MacRoom.shared, FastLane.shared]),
-        builder: (context, _) {
-          final r = MacRoom.shared;
-          final can = r.mic || FastLane.shared.control != 'off';
-          return Semantics(
-            button: true,
-            label: r.mic ? 'Stop listening' : 'Listen to the Mac',
-            excludeSemantics: true,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () {
-                HapticFeedback.selectionClick();
-                r.toggleMic();
-              },
-              child: Container(
-                width: size,
-                height: size,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: r.mic
-                      ? Colors.green.withOpacity(0.75)
-                      : Colors.black.withOpacity(0.45),
-                  border: Border.all(color: Colors.white38),
-                ),
-                child: Icon(r.mic ? Icons.hearing : Icons.hearing_disabled,
-                    size: 22, color: can ? Colors.white : Colors.white38),
-              ),
-            ),
-          );
-        },
-      );
-}
-
 /// The Mac's camera in a small window over its screen: drag it anywhere, tap it to make
 /// it bigger or smaller. Fills its parent but takes only the touches on the window.
 class CameraWindow extends StatefulWidget {

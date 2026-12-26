@@ -4,6 +4,8 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -63,6 +65,10 @@ object EarshotLink {
     /** One key per Mac, so no other computer can use a proof meant for that one. */
     private var keyDir: File? = null
 
+    /** Between packets the phone's Wi-Fi naps to save battery, and everything, the picture
+     *  too, waits for it to wake: tens of ms each time. Held while a Mac is on screen. */
+    private var awake: WifiManager.WifiLock? = null
+
     fun attach(context: Context, messenger: BinaryMessenger) {
         // A new screen starts from nothing; an old one's link could play on unseen.
         disconnect()
@@ -70,6 +76,13 @@ object EarshotLink {
         micMuted = false
         // Not in Android's cloud backup: these keys let their holder control the Mac.
         keyDir = context.noBackupFilesDir
+        if (awake == null) {
+            val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            @Suppress("DEPRECATION")
+            val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                else WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            awake = wifi.createWifiLock(mode, "rustdesk:earshot").apply { setReferenceCounted(false) }
+        }
         channel = MethodChannel(messenger, "earshot_link").also { ch ->
             ch.setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -85,7 +98,8 @@ object EarshotLink {
                         result.success(null)
                     }
                     "fast" -> {
-                        queueFrame('Q', JSONObject().put("fast", call.argument<Boolean>("on") == true).toString())
+                        queueFrame('Q', JSONObject().put("fast", call.argument<Boolean>("on") == true)
+                            .put("size", call.argument<String>("size")).toString())
                         result.success(null)
                     }
                     "room" -> {
@@ -204,6 +218,7 @@ object EarshotLink {
         if (h.isEmpty() || h == host) return
         disconnect()
         host = h
+        try { awake?.acquire() } catch (e: Exception) { Log.w(TAG, "Wi-Fi: ${e.message}") }
         val mine = ++generation
         thread(name = "earshot-link") {
             var tries = 0   // quick at first: the Mac lets us in once the session is logged in
@@ -261,6 +276,7 @@ object EarshotLink {
     private fun disconnect() {
         host = null
         generation++
+        awake?.let { if (it.isHeld) it.release() }
         micWanted = false
         stopMic()
         try { socket?.close() } catch (_: Exception) {}
@@ -342,6 +358,7 @@ object EarshotLink {
                 'M' -> emit("mode", String(payload))
                 'Z' -> emit("screen", String(payload))
                 'D' -> emit("desktop", String(payload))
+                'E' -> emit("reading", String(payload))
                 'G' -> {
                     val j = JSONObject(String(payload))
                     // Only a Mac this phone was allowed on gets its taps and typing.

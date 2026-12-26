@@ -21,6 +21,19 @@ import 'package:uuid/uuid.dart';
 
 class _Binding extends Fake implements RustdeskImpl {
   final options = <String, String>{};
+  final pictures = <String>[];
+
+  @override
+  Future<void> sessionSetCustomImageQuality(
+      {required UuidValue sessionId, required int value, dynamic hint}) async {
+    pictures.add('quality $value');
+  }
+
+  @override
+  Future<void> sessionSetCustomFps(
+      {required UuidValue sessionId, required int fps, dynamic hint}) async {
+    pictures.add('fps $fps');
+  }
   final keys = <String>[];
   final scrolled = <int>[];
 
@@ -98,6 +111,9 @@ class _FfiModel extends Fake implements FfiModel {
 }
 
 class _FFI extends Fake implements FFI {
+  @override
+  late final QualityMonitorModel qualityMonitorModel =
+      QualityMonitorModel(WeakReference(this));
   @override
   final CanvasModel canvasModel = _Canvas();
   @override
@@ -661,14 +677,94 @@ void main() {
       expect(lane.isOwnMove(500, 200), isFalse);
     });
 
-    test('Fast mode is turned on again when the phone comes back', () {
-      lane.setFastMode(true);
-      lane.told({'control': 'on', 'fast': true});
-      expect(sent, ['fast']);
+    test('the chosen picture comes back with the phone', () {
+      binding.pictures.clear();
+      lane.setPicture(Picture.fastest);
+      expect(binding.pictures, ['quality 12', 'fps 60']);
+      lane.told({'control': 'on', 'fast': false});
       lane.lost();
       lane.told({'control': 'on', 'fast': false});
       expect(sent, ['fast', 'fast']);
+      // Only what changed is sent.
+      binding.pictures.clear();
+      lane.setPicture(Picture.fastest.copyWith(fps: 30));
+      expect(binding.pictures, ['fps 30']);
+      // The next session starts with it.
+      lane.detach(session);
+      lane.attach(session, () => null);
+      expect(lane.picture, const Picture('small', 12, 30));
+      // Chosen before there were choices.
+      binding.options
+        ..remove('phone-picture')
+        ..['phone-fast-mode'] = 'Y';
+      lane.attach(session, () => null);
+      expect(lane.picture, Picture.fast);
     });
+  });
+
+  testWidgets('one button reads, pauses, goes on and stops', (tester) async {
+    Future<void> state(String v) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'earshot_link',
+          const StandardMethodCodec()
+              .encodeMethodCall(MethodCall('reading', '{"state":"$v"}')),
+          (_) {});
+      await tester.pump();
+    }
+
+    binding.options['phone-side-panel-closed'] = 'Y';
+    addTearDown(() => binding.options.remove('phone-side-panel-closed'));
+    await show(tester);
+    binding.keys.clear();
+    await tester.tap(find.bySemanticsLabel('Read aloud'));
+    await state('speaking');
+    await tester.tap(find.bySemanticsLabel('Pause reading'));
+    await state('paused');
+    await tester.tap(find.bySemanticsLabel('Go on reading'));
+    await state('speaking');
+    await tester.longPress(find.bySemanticsLabel('Pause reading'));
+    await state('idle');
+    expect(find.bySemanticsLabel('Read aloud'), findsOneWidget);
+    expect(binding.keys,
+        [for (final k in 'RPPS'.split('')) 'ctrl+alt+VK_$k']);
+  });
+
+  testWidgets('speed choices: ready mixes and own ones', (tester) async {
+    final sizes = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('earshot_link'), (c) async {
+      if (c.method == 'fast') sizes.add(c.arguments['size']);
+      return null;
+    });
+    final lane = FastLane.shared, session = const Uuid().v4obj();
+    binding.options.remove('phone-picture');
+    binding.pictures.clear();
+    lane.attach(session, () => null);
+    addTearDown(() {
+      lane.detach(session);
+      lane.picture = null;
+      binding.options.remove('phone-picture');
+    });
+    await show(tester);
+    await tester.tap(find.text('Fast mode'));
+    await tester.pumpAndSettle();
+    expect(find.text('Measuring…'), findsOneWidget);
+    // Sizes need Earshot; the rest doesn't.
+    await tester.tap(find.text('Small'));
+    expect(lane.picture, isNull);
+    lane.told({'control': 'on'});
+    await tester.pump();
+    await tester.tap(find.text('Fastest'));
+    await tester.pump();
+    expect(lane.picture, Picture.fastest);
+    await tester.tap(find.text('Medium'));
+    await tester.tap(find.text('Good'));
+    await tester.tap(find.text('30'));
+    await tester.pump();
+    expect(lane.picture, Picture.balanced);
+    expect(binding.options['phone-picture'], 'medium,33,30');
+    expect(sizes, ['small', 'medium', 'medium', 'medium']);
+    expect(binding.pictures, ['quality 12', 'fps 60', 'quality 33', 'fps 30']);
   });
 
   testWidgets('the panel asks for the fast lane, then shows it on',
@@ -686,8 +782,6 @@ void main() {
     expect(asked, isEmpty);
     FastLane.shared.told({'control': 'ask'});
     await tester.pump();
-    await tester.tap(find.text('Fast mode'));
-    expect(asked, isEmpty);
     await tester.tap(find.text('Fast lane'));
     await tester.pump();
     expect(asked, ['askControl']);
@@ -738,7 +832,7 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('only for an allowed phone, and Listen without the panel',
+    testWidgets('only for an allowed phone',
         (tester) async {
       await start(tester);
       await tap(tester, find.text('Camera'));
@@ -753,10 +847,8 @@ void main() {
       await tester.pump();
       expect(find.text('Click Allow on the Mac'), findsOneWidget);
 
-      await tap(tester, find.byTooltip('Hide panel'));
-      await tap(tester, find.bySemanticsLabel('Listen to the Mac'));
+      await tap(tester, find.text('Listen'));
       expect(sent.last, 'true,true after 1');
-      expect(find.bySemanticsLabel('Stop listening'), findsOneWidget);
       await tap(tester, find.bySemanticsLabel('Turn off the camera'));
       expect(sent.last, 'false,true after 1');
 
@@ -884,6 +976,21 @@ void main() {
     await tester.tap(find.byTooltip('Hide panel'));
     await tester.pump();
     await save('panel-folded');
+    await tester.tap(find.byIcon(Icons.chevron_right));
+    await tester.pumpAndSettle();
+    final lane = FastLane.shared, speed = const Uuid().v4obj();
+    lane.attach(speed, () => null);
+    lane.told({'control': 'on'});
+    lane.setPicture(Picture.fast);
+    await tester.tap(find.text('Fast mode'));
+    await tester.pumpAndSettle();
+    ffi.qualityMonitorModel.updateQualityStatus({'delay': '84'});
+    await tester.pump();
+    await save('speed');
+    await tester.tapAt(const Offset(700, 200));
+    await tester.pumpAndSettle();
+    lane.detach(speed);
+    lane.picture = null;
     // With a camera picture, both on.
     FastLane.shared.told({'control': 'on'});
     addTearDown(FastLane.shared.lost);

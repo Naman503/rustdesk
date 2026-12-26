@@ -24,6 +24,8 @@ class EarshotLink extends ChangeNotifier {
   bool connected = false;
   /// Where Earshot is heard while the phone is connected: 'phone' or 'mac'.
   String audioFrom = 'phone';
+  /// What Earshot is doing: idle, preparing, speaking or paused.
+  String reading = 'idle';
   double screenW = 0, screenH = 0;
 
   /// Box to light now (Mac screen points, top-left origin), or null.
@@ -52,6 +54,7 @@ class EarshotLink extends ChangeNotifier {
     _ch.invokeMethod('disconnect');
     _reset();
     connected = false;
+    reading = 'idle';
     MacDesktops.shared.unknown();
     MacRoom.shared.off();
     notifyListeners();
@@ -75,6 +78,7 @@ class EarshotLink extends ChangeNotifier {
         notifyListeners();
       case 'lost':
         connected = false;
+        reading = 'idle';
         FastLane.shared.lost();
         MacDesktops.shared.unknown();
         MacRoom.shared
@@ -94,6 +98,11 @@ class EarshotLink extends ChangeNotifier {
         final j = jsonDecode(call.arguments as String) as Map<String, dynamic>;
         FastLane.shared.told(j);
         MacRoom.shared.controlTold((j['stops'] as num?)?.toInt() ?? 0);
+      case 'reading':
+        reading = (jsonDecode(call.arguments as String) as Map)['state']
+                as String? ??
+            'idle';
+        notifyListeners();
       case 'room':
         MacRoom.shared.told(
             jsonDecode(call.arguments as String) as Map<String, dynamic>);
