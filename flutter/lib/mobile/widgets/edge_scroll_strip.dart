@@ -28,20 +28,24 @@ void sendDesktopGestureKey(FFI ffi, String key) {
       command: true);
 }
 
-/// See-through scroll pad on the right, clear of the screen edge (where a thumb slips off
-/// and Android takes swipes as Back). Slide on it to scroll like a laptop trackpad: finger
-/// down shows what's above, sideways scrolls sideways, and a flick keeps rolling until
-/// touched. Double-tap flips the direction; hold, then drag, moves the pad.
+/// Slim scroll bar on the right, faint until touched; the space that takes a thumb is
+/// wider than what shows. Slide on it to scroll like a laptop trackpad: finger down shows
+/// what's above, sideways scrolls sideways, and a flick keeps rolling until touched.
+/// Double-tap flips the direction; hold, then drag, moves the bar.
 /// It fills its parent but takes only the touches on the pad itself, outside the canvas
 /// gesture region, so it never clicks, drags or zooms.
 class ScrollPad extends StatefulWidget {
   final FFI ffi;
   const ScrollPad({Key? key, required this.ffi}) : super(key: key);
 
-  static const double width = 60;
-  static const double maxHeight = 230;
+  static const double width = 44;
+  static const double maxHeight = 150;
 
-  /// Free space kept to the right edge.
+  /// How much of the width shows.
+  static const double bar = 20;
+
+  /// Free space kept to the right edge: by the bar, and by the buttons below it.
+  static const double margin = 6;
   static const double edge = 24;
 
   @override
@@ -51,11 +55,14 @@ class ScrollPad extends StatefulWidget {
 class _ScrollPadState extends State<ScrollPad>
     with SingleTickerProviderStateMixin {
   /// Slightly faster than the finger: the pad is shorter than the screen.
-  static const _gain = 1.6;
+  static const _gain = 2.0;
   static const _slowest = 40.0, _fastest = 5000.0;
 
   bool _active = false;
   bool _moving = false;
+
+  /// Where the grip shows, -1 (top) to 1: it follows the finger, then goes back.
+  double _grip = 0;
   Offset _unsent = Offset.zero;
   bool _reversed = bind.mainGetLocalOption(key: _kScrollReversedOption) == 'Y';
   bool? _upright;
@@ -145,7 +152,12 @@ class _ScrollPadState extends State<ScrollPad>
   }
 
   void _setActive(bool v) {
-    if (_active != v) setState(() => _active = v);
+    if (_active != v) {
+      setState(() {
+        _active = v;
+        _grip = 0;
+      });
+    }
     if (v) _unsent = Offset.zero;
   }
 
@@ -167,7 +179,7 @@ class _ScrollPadState extends State<ScrollPad>
         final height =
             math.max(80.0, math.min(ScrollPad.maxHeight, box.maxHeight - 16));
         final free = Size(
-            math.max(1, box.maxWidth - ScrollPad.width - ScrollPad.edge),
+            math.max(1, box.maxWidth - ScrollPad.width - ScrollPad.margin),
             math.max(1, box.maxHeight - height));
         return Stack(children: [
           Positioned(
@@ -181,7 +193,11 @@ class _ScrollPadState extends State<ScrollPad>
                 behavior: HitTestBehavior.opaque,
                 onDoubleTap: _flip,
                 onPanStart: (_) => _setActive(true),
-                onPanUpdate: (d) => _scroll(d.delta),
+                onPanUpdate: (d) {
+                  setState(() => _grip =
+                      (_grip + d.delta.dy / (height / 2 - 40)).clamp(-1.0, 1.0));
+                  _scroll(d.delta);
+                },
                 onPanEnd: (d) {
                   _setActive(false);
                   _flick(d.velocity.pixelsPerSecond);
@@ -202,31 +218,43 @@ class _ScrollPadState extends State<ScrollPad>
                   _movedBy = Offset.zero;
                   _savePlace();
                 },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  decoration: BoxDecoration(
-                    color: _moving
-                        ? const Color(0xFF378ADD).withOpacity(0.6)
-                        : _active
-                            ? Colors.white.withOpacity(0.35)
-                            : Colors.black.withOpacity(0.35),
-                    borderRadius: BorderRadius.circular(ScrollPad.width / 2),
-                    border: Border.all(color: Colors.white38),
-                  ),
-                  child: const Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Icon(Icons.keyboard_arrow_up,
-                          size: 28, color: Colors.white),
-                      Icon(Icons.drag_handle, size: 20, color: Colors.white54),
-                      Icon(Icons.keyboard_arrow_down,
-                          size: 28, color: Colors.white),
-                    ],
-                  ),
-                ),
+                child: Center(child: _bar(height)),
               ),
             ),
           ),
         ]);
       });
+
+  Widget _bar(double height) {
+    final on = _active || _moving;
+    final mark = on ? Colors.white : Colors.white54;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      width: on ? ScrollPad.bar + 8 : ScrollPad.bar,
+      height: height,
+      decoration: BoxDecoration(
+        color: _moving
+            ? const Color(0xFF378ADD).withOpacity(0.6)
+            : Colors.black.withOpacity(on ? 0.5 : 0.3),
+        borderRadius: BorderRadius.circular(ScrollPad.bar),
+        border: Border.all(color: on ? Colors.white54 : Colors.white24),
+      ),
+      child: Column(children: [
+        Icon(Icons.keyboard_arrow_up, size: 18, color: mark),
+        Expanded(
+          child: AnimatedAlign(
+            duration: Duration(milliseconds: _active ? 0 : 200),
+            alignment: Alignment(0, _grip),
+            child: Container(
+              width: 6,
+              height: 34,
+              decoration: BoxDecoration(
+                  color: mark, borderRadius: BorderRadius.circular(3)),
+            ),
+          ),
+        ),
+        Icon(Icons.keyboard_arrow_down, size: 18, color: mark),
+      ]),
+    );
+  }
 }

@@ -9,6 +9,7 @@ import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/generated_bridge.dart' hide Display;
 import 'package:flutter_hbb/mobile/widgets/dictation.dart';
 import 'package:flutter_hbb/mobile/widgets/desktop_buttons.dart';
+import 'package:flutter_hbb/mobile/widgets/earshot_link.dart';
 import 'package:flutter_hbb/mobile/widgets/edge_scroll_strip.dart';
 import 'package:flutter_hbb/mobile/widgets/fast_lane.dart';
 import 'package:flutter_hbb/mobile/widgets/phone_keyboard.dart';
@@ -419,7 +420,10 @@ void main() {
     await show(tester);
     final pad = find.descendant(
         of: find.byType(ScrollPad), matching: find.byType(GestureDetector));
-    expect(tester.getRect(pad).right, closeTo(2400 / 2.475 - 24, 0.5));
+    // What shows stays clear of where a thumb slips off and Android sees Back.
+    final bar = find.descendant(
+        of: pad, matching: find.byType(AnimatedContainer));
+    expect(2400 / 2.475 - tester.getRect(bar).right, greaterThan(16));
     await tester.fling(pad, const Offset(0, -60), 1500);
     final atRelease = binding.scrolled.length;
     await tester.pump(const Duration(milliseconds: 16));
@@ -702,31 +706,33 @@ void main() {
     });
   });
 
-  testWidgets('one button reads, pauses, goes on and stops', (tester) async {
-    Future<void> state(String v) async {
+  testWidgets('Play and Stop stay when the panel is closed', (tester) async {
+    Future<void> tell(String method, String json) async {
       await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
           'earshot_link',
-          const StandardMethodCodec()
-              .encodeMethodCall(MethodCall('reading', '{"state":"$v"}')),
+          const StandardMethodCodec().encodeMethodCall(MethodCall(method, json)),
           (_) {});
       await tester.pump();
     }
 
+    Future<void> state(String v) => tell('reading', '{"state":"$v"}');
     binding.options['phone-side-panel-closed'] = 'Y';
     addTearDown(() => binding.options.remove('phone-side-panel-closed'));
     await show(tester);
+    await tell('hello', '{}');
+    addTearDown(() => EarshotLink.shared.connected = false);
     binding.keys.clear();
-    await tester.tap(find.bySemanticsLabel('Read aloud'));
+    final play = find.byIcon(Icons.play_arrow), stop = find.byIcon(Icons.stop);
+    await tester.tap(stop);
+    expect(binding.keys, isEmpty, reason: 'nothing is being read');
+    await tester.tap(play);
     await state('speaking');
-    await tester.tap(find.bySemanticsLabel('Pause reading'));
+    await tester.tap(stop);
     await state('paused');
     await tester.tap(find.bySemanticsLabel('Go on reading'));
-    await state('speaking');
-    await tester.longPress(find.bySemanticsLabel('Pause reading'));
     await state('idle');
-    expect(find.bySemanticsLabel('Read aloud'), findsOneWidget);
     expect(binding.keys,
-        [for (final k in 'RPPS'.split('')) 'ctrl+alt+VK_$k']);
+        [for (final k in 'RSP'.split('')) 'ctrl+alt+VK_$k']);
   });
 
   testWidgets('speed choices: ready mixes and own ones', (tester) async {

@@ -237,12 +237,12 @@ class _SidePanelState extends State<SidePanel> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Keeps the arrow in the middle.
-            if (_macControls) const SizedBox(height: ReadButton.size),
+            if (_macControls) const SizedBox(height: ReadButtons.height),
             _arrow(),
             if (_macControls)
               Padding(
                 padding: const EdgeInsets.only(left: 4),
-                child: ReadButton(onKey: _earshot),
+                child: ReadButtons(onKey: _earshot),
               ),
           ],
         ),
