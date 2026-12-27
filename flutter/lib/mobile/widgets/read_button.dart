@@ -2,16 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/mobile/widgets/earshot_link.dart';
 
-/// Play and Stop for reading aloud, for when the panel is closed. Play reads the
+/// Play or Stop for reading aloud, for when the panel is closed. Play reads the
 /// selection or the paragraph under the pointer (or goes on if paused); it's green while
 /// reading. Stop goes grey when nothing is being read.
-class ReadButtons extends StatelessWidget {
+class ReadButton extends StatelessWidget {
+  final bool play;
+
   /// Presses Earshot's shortcut with this key.
   final void Function(String key) onKey;
-  const ReadButtons({Key? key, required this.onKey}) : super(key: key);
+  const ReadButton({Key? key, required this.play, required this.onKey}) : super(key: key);
 
   static const double size = 42;
-  static const double height = size * 2 + 8;
 
   Widget _button(IconData icon, String label, VoidCallback? onTap,
           {bool lit = false}) =>
@@ -52,19 +53,18 @@ class ReadButtons extends StatelessWidget {
           final link = EarshotLink.shared;
           final paused = link.reading == 'paused';
           final active = link.reading != 'idle';
-          return Column(mainAxisSize: MainAxisSize.min, children: [
-            _button(
+          if (play) {
+            return _button(
                 link.reading == 'preparing'
                     ? Icons.more_horiz
                     : Icons.play_arrow,
                 paused ? 'Go on reading' : 'Read aloud',
                 () => onKey(paused ? 'VK_P' : 'VK_R'),
-                lit: active && !paused),
-            const SizedBox(height: 8),
-            // Without Earshot's word on it, Stop stays usable.
-            _button(Icons.stop, 'Stop reading',
-                active || !link.connected ? () => onKey('VK_S') : null),
-          ]);
+                lit: active && !paused);
+          }
+          // Without Earshot's word on it, Stop stays usable.
+          return _button(Icons.stop, 'Stop reading',
+              active || !link.connected ? () => onKey('VK_S') : null);
         },
       );
 }

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/gestures.dart';
 
+import 'package:flutter_hbb/mobile/widgets/desktop_buttons.dart';
 import 'package:flutter_hbb/mobile/widgets/pointer_speed.dart';
 import 'package:flutter_hbb/mobile/widgets/trackpad_touch.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
@@ -610,7 +611,7 @@ class _RawTouchGestureDetectorRegionState
     final String key;
     if (total.dx.abs() >= total.dy.abs()) {
       // Like the trackpad: fingers move left -> go to the desktop on the right.
-      key = total.dx < 0 ? 'VK_RIGHT' : 'VK_LEFT';
+      return MacDesktops.shared.go(ffi, right: total.dx < 0);
     } else {
       // Fingers up -> Mission Control, down -> App windows.
       key = total.dy < 0 ? 'VK_UP' : 'VK_DOWN';
@@ -698,7 +699,11 @@ class RawPointerMouseRegion extends StatelessWidget {
   final PointerDownEventListener? onPointerDown;
   final PointerUpEventListener? onPointerUp;
 
+  /// Nothing new goes to the other side; what is held is still let go.
+  final bool paused;
+
   RawPointerMouseRegion({
+    this.paused = false,
     this.onEnter,
     this.onExit,
     this.cursor,
@@ -711,19 +716,19 @@ class RawPointerMouseRegion extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Listener(
-      onPointerHover: inputModel.onPointHoverImage,
+      onPointerHover: paused ? null : inputModel.onPointHoverImage,
       onPointerDown: (evt) {
         onPointerDown?.call(evt);
-        inputModel.onPointDownImage(evt);
+        if (!paused) inputModel.onPointDownImage(evt);
       },
       onPointerUp: (evt) {
         onPointerUp?.call(evt);
         inputModel.onPointUpImage(evt);
       },
-      onPointerMove: inputModel.onPointMoveImage,
-      onPointerSignal: inputModel.onPointerSignalImage,
-      onPointerPanZoomStart: inputModel.onPointerPanZoomStart,
-      onPointerPanZoomUpdate: inputModel.onPointerPanZoomUpdate,
+      onPointerMove: paused ? null : inputModel.onPointMoveImage,
+      onPointerSignal: paused ? null : inputModel.onPointerSignalImage,
+      onPointerPanZoomStart: paused ? null : inputModel.onPointerPanZoomStart,
+      onPointerPanZoomUpdate: paused ? null : inputModel.onPointerPanZoomUpdate,
       onPointerPanZoomEnd: inputModel.onPointerPanZoomEnd,
       child: MouseRegion(
         cursor: inputModel.isViewOnly

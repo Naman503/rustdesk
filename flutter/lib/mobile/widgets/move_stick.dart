@@ -4,13 +4,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_hbb/mobile/widgets/dictation.dart';
-import 'package:flutter_hbb/mobile/widgets/edge_scroll_strip.dart';
 import 'package:flutter_hbb/mobile/widgets/pointer_speed.dart';
+import 'package:flutter_hbb/mobile/widgets/screen_items.dart';
 import 'package:flutter_hbb/models/model.dart';
-import 'package:flutter_hbb/models/platform_model.dart';
-
-const _kPlaceOption = 'phone-stick-place';
 
 /// A stick, as in games, that moves the view over the zoomed-in picture with one thumb:
 /// push it where you want to look, further is faster. Double-tap shows the whole screen,
@@ -19,7 +15,11 @@ const _kPlaceOption = 'phone-stick-place';
 /// Only there while zoomed in. It never touches the Mac.
 class MoveStick extends StatefulWidget {
   final FFI ffi;
-  const MoveStick({Key? key, required this.ffi}) : super(key: key);
+
+  /// Shown even when not zoomed in, to be placed.
+  final bool always;
+  const MoveStick({Key? key, required this.ffi, this.always = false})
+      : super(key: key);
 
   static const double size = 92;
   static const double knob = 40;
@@ -59,33 +59,16 @@ class _MoveStickState extends State<MoveStick>
   Duration _last = Duration.zero;
 
   int? _finger;
-  Offset _from = Offset.zero, _push = Offset.zero;
+  /// Where the thumb came down: on the screen, and on the stick at its usual size.
+  Offset _from = Offset.zero, _fromHere = Offset.zero;
+  Offset _push = Offset.zero;
   bool _pushed = false, _moving = false;
   Timer? _holding;
 
   /// Runs after a tap: a second one within it makes a double-tap.
   Timer? _tapped;
 
-  bool? _upright;
   double _speed = 1;
-
-  /// Parts of the way across and down the screen; null: its usual place.
-  Offset? _at;
-  Offset _shown = Offset.zero, _startedAt = Offset.zero;
-
-  String get _option =>
-      _upright == true ? '$_kPlaceOption-upright' : _kPlaceOption;
-
-  Offset? _savedPlace() {
-    final v = bind
-        .mainGetLocalOption(key: _option)
-        .split(',')
-        .map(double.tryParse)
-        .toList();
-    return v.length == 2 && v[0] != null && v[1] != null
-        ? Offset(v[0]!.clamp(0.0, 1.0), v[1]!.clamp(0.0, 1.0))
-        : null;
-  }
 
   @override
   void initState() {
@@ -95,6 +78,7 @@ class _MoveStickState extends State<MoveStick>
 
   @override
   void dispose() {
+    if (_moving) ScreenItems.shared.letGo('stick');
     _holding?.cancel();
     _tapped?.cancel();
     _ticker.dispose();
@@ -114,6 +98,7 @@ class _MoveStickState extends State<MoveStick>
     if (_finger != null) return;
     _finger = e.pointer;
     _from = e.position;
+    _fromHere = e.localPosition;
     _pushed = false;
     _speed = PointerSpeed.stick;
     _push = Offset.zero;
@@ -129,22 +114,15 @@ class _MoveStickState extends State<MoveStick>
   void _startMoving() {
     HapticFeedback.mediumImpact();
     _stop();
-    setState(() {
-      _moving = true;
-      _startedAt = _shown;
-    });
+    setState(() => _moving = true);
+    ScreenItems.shared.grab('stick');
   }
 
-  void _move(PointerMoveEvent e, Size free) {
+  void _move(PointerMoveEvent e) {
     // A finger is followed even after the stick is gone.
     if (!mounted || e.pointer != _finger) return;
-    final by = e.position - _from;
-    if (_moving) {
-      setState(() => _at = Offset(
-          (_startedAt.dx + by.dx / free.width).clamp(0.0, 1.0),
-          (_startedAt.dy + by.dy / free.height).clamp(0.0, 1.0)));
-      return;
-    }
+    if (_moving) return ScreenItems.shared.drag(e.position - _from);
+    final by = e.localPosition - _fromHere;
     if (!_pushed) {
       if (by.distance < _slop) return;
       _pushed = true;
@@ -161,14 +139,8 @@ class _MoveStickState extends State<MoveStick>
     if (!mounted || e.pointer != _finger) return;
     _finger = null;
     _holding?.cancel();
-    final at = _at;
     if (_moving) {
-      // Only touched: it stays where it was.
-      if (at != null) {
-        bind.mainSetLocalOption(
-            key: _option,
-            value: '${at.dx.toStringAsFixed(4)},${at.dy.toStringAsFixed(4)}');
-      }
+      ScreenItems.shared.drop();
     } else if (_pushed) {
       _canvas.settleBesidePanel();
     } else if (e is PointerUpEvent) {
@@ -195,45 +167,23 @@ class _MoveStickState extends State<MoveStick>
       animation: _canvas,
       builder: (context, _) {
         // Never from under a thumb that is on it.
-        if (!_canvas.zoomedIn && !_canvas.canZoomBack && _finger == null) {
+        if (!widget.always &&
+            !_canvas.zoomedIn &&
+            !_canvas.canZoomBack &&
+            _finger == null) {
           return const SizedBox.shrink();
         }
-        return LayoutBuilder(builder: (context, box) {
-          final upright =
-              MediaQuery.of(context).orientation == Orientation.portrait;
-          if (upright != _upright) {
-            _upright = upright;
-            _at = _savedPlace();
-          }
-          final free = Size(math.max(1, box.maxWidth - MoveStick.size),
-              math.max(1, box.maxHeight - MoveStick.size));
-          // Usually above the buttons in the right corner, beside the scroll bar.
-          final at = _at ??
-              Offset(1 - (ScrollPad.width + ScrollPad.margin + 8) / free.width,
-                  1 - (MicButton.size + 14) / free.height);
-          // Never behind the open panel.
-          final left = math.min(1.0, _canvas.mobileLeftInset / free.width);
-          _shown = Offset(at.dx.clamp(left, 1.0), at.dy.clamp(0.0, 1.0));
-          return Stack(children: [
-            Positioned(
-              left: _shown.dx * free.width,
-              top: _shown.dy * free.height,
-              width: MoveStick.size,
-              height: MoveStick.size,
-              child: Semantics(
-                label: 'Move the view',
-                child: Listener(
-                  behavior: HitTestBehavior.opaque,
-                  onPointerDown: _down,
-                  onPointerMove: (e) => _move(e, free),
-                  onPointerUp: _up,
-                  onPointerCancel: _up,
-                  child: _stick(),
-                ),
-              ),
-            ),
-          ]);
-        });
+        return Semantics(
+          label: 'Move the view',
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: _down,
+            onPointerMove: _move,
+            onPointerUp: _up,
+            onPointerCancel: _up,
+            child: _stick(),
+          ),
+        );
       });
 
   Widget _stick() {

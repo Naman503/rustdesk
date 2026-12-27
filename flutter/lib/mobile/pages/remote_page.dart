@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -27,13 +26,14 @@ import '../../utils/image.dart';
 import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
 import '../widgets/dictation.dart';
-import '../widgets/desktop_buttons.dart';
-import '../widgets/edge_scroll_strip.dart';
+import '../widgets/desktop_pictures.dart';
+import '../widgets/panel_actions.dart';
 import '../widgets/phone_keyboard.dart';
 import '../widgets/earshot_link.dart';
 import '../widgets/fast_lane.dart';
 import '../widgets/mac_room.dart';
-import '../widgets/move_stick.dart';
+import '../widgets/screen_items.dart';
+import '../widgets/screen_layer.dart';
 import '../widgets/side_panel.dart';
 
 final initText = '1' * 1024;
@@ -137,6 +137,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     FastLane.shared.attach(sessionId,
         () => gFFI.ffiModel.pi.tryGetDisplayIfNotAllDisplay());
     EarshotLink.shared.connect(widget.id, this);
+    ScreenItems.shared.editing.addListener(_editingChanged);
     gFFI.start(
       widget.id,
       loginMethod: widget.loginMethod,
@@ -202,6 +203,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Future<void> dispose() async {
     FastLane.shared.detach(sessionId);
     EarshotLink.shared.disconnect(this);
+    ScreenItems.shared.editing.removeListener(_editingChanged);
+    ScreenItems.shared.finish();
     PhoneDictation.shared.cancel();
     HardwareKeyboard.instance.removeHandler(_handleLocalKeyEvent);
     WidgetsBinding.instance.removeObserver(this);
@@ -512,6 +515,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
     return WillPopScope(
       onWillPop: () async {
+        if (ScreenItems.shared.editing.value) {
+          ScreenItems.shared.finish();
+          return false;
+        }
         clientClose(sessionId, gFFI);
         return false;
       },
@@ -607,6 +614,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     return RawPointerMouseRegion(
       cursor: ffiModel.keyboard ? SystemMouseCursors.none : MouseCursor.defer,
       inputModel: inputModel,
+      paused: ScreenItems.shared.editing.value,
       // Disable RawKeyFocusScope before the connecting is established.
       // The "Delete" key on the soft keyboard may be grabbed when inputting the password dialog.
       child: gFFI.ffiModel.pi.isSet.isTrue
@@ -618,7 +626,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     );
   }
 
-  Widget getSidePanel() => SidePanel(
+  late final _actions = PanelActions(
         ffi: gFFI,
         onDisconnect: () => clientClose(sessionId, gFFI),
         onKeyboard: () {
@@ -682,29 +690,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   // stack. The mouse-mode virtual mouse stays inside the region: see getBodyForMobile.
   Widget withKeyHelpTools(Widget body) => Stack(children: [
         Positioned.fill(child: body),
-        // One-finger scroll pad on the right (outside the canvas gesture region).
-        if (!inputModel.isPhysicalMouse.value)
-          Positioned.fill(
-            bottom: math.max(_keyboardCover, MicButton.size + 8),
-            child: ScrollPad(ffi: gFFI),
-          ),
-        // Desktop buttons and mic; the keyboard has its own mic when it covers them.
-        if (_keyboardCover == 0) ...[
-          Positioned(
-            right: ScrollPad.edge,
-            bottom: 6,
-            child: Row(children: [
-              if (!inputModel.isPhysicalMouse.value)
-                DesktopButtons(ffi: gFFI),
-              const SizedBox(width: 8),
-              if (isAndroid && _canType) ...[
-                MicButton(onText: _typeDictated),
-                const SizedBox(width: 8),
-                EnterButton(onEnter: _enter),
-              ],
-            ]),
-          ),
-        ],
+        if (!ScreenItems.shared.editing.value) _screenLayer(),
         Positioned(
           left: 0,
           right: 0,
@@ -712,17 +698,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           child: const Center(child: DictationBubble()),
         ),
         // Controls: a see-through panel on the left, away while typing.
-        if (gFFI.ffiModel.pi.displays.isNotEmpty &&
-            !_showGestureHelp &&
-            !_showMacKeyboard &&
-            !(keyboardVisibilityController.isVisible && _showEdit))
-          Positioned(top: 0, bottom: 0, left: 0, child: getSidePanel()),
-        // Moves the view with one thumb while zoomed in; anywhere on the screen.
-        if (!inputModel.isPhysicalMouse.value)
-          Positioned.fill(
-            bottom: _keyboardCover,
-            child: MoveStick(ffi: gFFI),
-          ),
+        if (_panelThere && !ScreenItems.shared.editing.value)
+          Positioned(
+              top: 0, bottom: 0, left: 0, child: SidePanel(actions: _actions)),
+        const Positioned(
+            top: 10, left: 0, right: 0, child: Center(child: DesktopLabel())),
         const Positioned.fill(child: CameraWindow()),
         if (_showMacKeyboard)
           Positioned.fill(
@@ -753,7 +733,35 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           FloatingMouse(
             ffi: gFFI,
           ),
+        // Over everything: no touch may get through to the Mac meanwhile.
+        if (ScreenItems.shared.editing.value) _screenLayer(),
       ]);
+
+  bool get _panelThere =>
+      gFFI.ffiModel.pi.displays.isNotEmpty &&
+      !_showGestureHelp &&
+      !_showMacKeyboard &&
+      !(keyboardVisibilityController.isVisible && _showEdit);
+
+  /// The scroll bar, the stick and the buttons over the picture.
+  Widget _screenLayer() => Positioned.fill(
+        child: ScreenLayer(
+          actions: _actions,
+          onDictated: _typeDictated,
+          onEnter: _enter,
+          mouse: inputModel.isPhysicalMouse.value,
+          mic: isAndroid,
+          panel: _panelThere,
+          covered: _keyboardCover,
+        ),
+      );
+
+  void _editingChanged() {
+    if (!mounted) return;
+    setState(() {
+      if (ScreenItems.shared.editing.value) _showMacKeyboard = false;
+    });
+  }
 
   Widget getBodyForMobile() {
     return Container(
@@ -761,6 +769,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         child: Stack(children: () {
           final paints = [
             ImagePaint(ffiModel: gFFI.ffiModel),
+            const DesktopCover(),
             const EarshotHighlight(),
             Positioned(
               top: 10,

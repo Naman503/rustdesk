@@ -11,11 +11,15 @@ import 'package:flutter_hbb/generated_bridge.dart' hide Display;
 import 'package:flutter_hbb/mobile/widgets/dictation.dart';
 import 'package:flutter_hbb/mobile/widgets/desktop_buttons.dart';
 import 'package:flutter_hbb/mobile/widgets/earshot_link.dart';
+import 'package:flutter_hbb/mobile/widgets/desktop_pictures.dart';
 import 'package:flutter_hbb/mobile/widgets/edge_scroll_strip.dart';
 import 'package:flutter_hbb/mobile/widgets/fast_lane.dart';
 import 'package:flutter_hbb/mobile/widgets/phone_keyboard.dart';
 import 'package:flutter_hbb/mobile/widgets/mac_room.dart';
+import 'package:flutter_hbb/mobile/widgets/panel_actions.dart';
 import 'package:flutter_hbb/mobile/widgets/pointer_speed.dart';
+import 'package:flutter_hbb/mobile/widgets/screen_items.dart';
+import 'package:flutter_hbb/mobile/widgets/screen_layer.dart';
 import 'package:flutter_hbb/mobile/widgets/side_panel.dart';
 import 'package:flutter_hbb/mobile/widgets/trackpad_touch.dart';
 import 'package:flutter_hbb/models/model.dart';
@@ -129,7 +133,11 @@ class _Binding extends Fake implements RustdeskImpl {
   }
 }
 
-class _Canvas extends Fake implements CanvasModel {
+class _Canvas extends Fake with ChangeNotifier implements CanvasModel {
+  @override
+  bool zoomedIn = false;
+  @override
+  bool get canZoomBack => false;
   @override
   double mobileLeftInset = 0;
   @override
@@ -164,7 +172,14 @@ class _Cursor extends Fake implements CursorModel {
   }
 }
 
+class _Images extends Fake implements ImageModel {
+  @override
+  ui.Image? image;
+}
+
 class _FFI extends Fake implements FFI {
+  @override
+  final ImageModel imageModel = _Images();
   @override
   late final QualityMonitorModel qualityMonitorModel =
       QualityMonitorModel(WeakReference(this));
@@ -197,6 +212,17 @@ void main() {
     tester.view.devicePixelRatio = 2.475;
     addTearDown(tester.view.reset);
     void nop() {}
+    ScreenItems.shared.hold(upright: size.height > size.width, again: true);
+    final actions = PanelActions(
+      ffi: ffi,
+      onDisconnect: nop,
+      onKeyboard: nop,
+      onDisplay: nop,
+      onToggleTouchMode: nop,
+      onGestures: nop,
+      onChat: nop,
+      onMore: nop,
+    );
     await tester.pumpWidget(MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: ThemeData(fontFamily: 'Roboto'),
@@ -205,38 +231,26 @@ void main() {
         child: Stack(children: [
           Container(color: const Color(0xFF212121)),
           Center(child: Container(width: 672, color: const Color(0xFFE8E8EE))),
-          if (!keyboard)
-          Positioned(
-            top: 0,
-            bottom: 0,
-            left: 0,
-            child: SidePanel(
-              ffi: ffi,
-              onDisconnect: nop,
-              onKeyboard: nop,
-              onDisplay: nop,
-              onToggleTouchMode: nop,
-              onGestures: nop,
-              onChat: nop,
-              onMore: nop,
-            ),
-          ),
           Positioned.fill(
-            bottom: MicButton.size + 8,
-            child: ScrollPad(ffi: ffi),
-          ),
-          if (!keyboard || PhoneKeyboard.place == KeyboardPlace.floating)
-            Positioned(
-              right: ScrollPad.edge,
-              bottom: 6,
-              child: Row(children: [
-                DesktopButtons(ffi: ffi),
-                const SizedBox(width: 8),
-                MicButton(onText: binding.keys.add),
-                const SizedBox(width: 8),
-                EnterButton(onEnter: () => binding.keys.add('Enter')),
-              ]),
+            child: ScreenLayer(
+              actions: actions,
+              onDictated: binding.keys.add,
+              onEnter: () => binding.keys.add('Enter'),
+              panel: !keyboard,
+              covered: keyboard ? PhoneKeyboard.coveredHeight(size / 2.475) : 0,
             ),
+          ),
+          if (!keyboard)
+            Positioned(
+                top: 0,
+                bottom: 0,
+                left: 0,
+                // As the page does: away while the screen is arranged.
+                child: ValueListenableBuilder<bool>(
+                    valueListenable: ScreenItems.shared.editing,
+                    builder: (_, editing, __) => editing
+                        ? const SizedBox.shrink()
+                        : SidePanel(actions: actions))),
           const Positioned.fill(child: CameraWindow()),
           if (keyboard)
             Positioned.fill(
@@ -298,9 +312,7 @@ void main() {
     expect(find.text('Read'), findsNothing);
     expect(ffi.canvasModel.mobileLeftInset, 0);
     expect(binding.options['phone-side-panel-closed'], 'Y');
-    await tester.tap(find.descendant(
-        of: find.byType(SidePanel),
-        matching: find.byIcon(Icons.chevron_right)));
+    await tester.tap(find.byType(PanelArrow));
     await tester.pump();
     expect(find.text('Read'), findsOneWidget);
   });
@@ -513,7 +525,7 @@ void main() {
     await hold.up();
     await tester.pumpAndSettle();
     expect(tester.getCenter(pad).dx, closeTo(before.dx - 200, 1));
-    expect(binding.options['phone-scroll-pad-at'], isNotNull);
+    expect(binding.options['phone-screen-items'], contains('scroll'));
     expect(binding.scrolled, isEmpty);
   });
 
@@ -884,6 +896,204 @@ void main() {
         [for (final k in 'RSP'.split('')) 'ctrl+alt+VK_$k']);
   });
 
+  group('own layout', () {
+    final items = ScreenItems.shared;
+    Finder frame(String id) => find.byKey(ValueKey('frame-$id'));
+    Future<void> tap(WidgetTester tester, Finder f) async {
+      await tester.ensureVisible(f);
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> customise(WidgetTester tester) async {
+      await show(tester);
+      addTearDown(items.finish);
+      await tap(tester, find.text('Customise'));
+      // The page takes the panel away while arranging; here it's closed first.
+    }
+
+    testWidgets('a button from the panel goes on the screen, moves and stays',
+        (tester) async {
+      await customise(tester);
+      await tap(tester, find.text('Add buttons'));
+      await tap(tester, find.text('Copy').last);
+      expect(items.selected, 'copy');
+      expect(items.look('copy'), isNotNull);
+      await tap(tester, find.byTooltip('Back'));
+      final was = tester.getCenter(frame('copy'));
+      await tester.drag(frame('copy'), const Offset(-60, -83));
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(frame('copy')),
+          offsetMoreOrLessEquals(was + const Offset(-60, -83), epsilon: 6));
+      expect(binding.keys, isEmpty, reason: 'nothing reaches the Mac');
+      await tester.drag(
+          find.byKey(const Key('edit-corner')), const Offset(30, 30));
+      await tester.pumpAndSettle();
+      expect(items.look('copy')!.size, greaterThan(1.3));
+      await tester.drag(find.byType(Slider).last, const Offset(300, 0));
+      await tester.pumpAndSettle();
+      expect(items.look('copy')!.opacity, closeTo(ItemLook.faintest, 1e-6));
+      final at = tester.getRect(frame('copy'));
+      await tap(tester, find.text('Done'));
+      expect(frame('copy'), findsNothing);
+
+      // The next time, and it works.
+      await tester.pumpWidget(const SizedBox());
+      await show(tester);
+      final button = find.byKey(const ValueKey('copy'));
+      expect(tester.getRect(button), rectMoreOrLessEquals(at, epsilon: 1));
+      await tester.tap(button);
+      expect(binding.keys, ['cmd+VK_C']);
+    });
+
+    testWidgets('things come off, and undo and start over bring them back',
+        (tester) async {
+      await customise(tester);
+      await tap(tester, frame('mic'));
+      expect(find.text('Microphone'), findsOneWidget);
+      await tap(tester, find.text('Take off'));
+      expect(frame('mic'), findsNothing);
+      await tap(tester, find.byTooltip('Undo').first);
+      expect(frame('mic'), findsOneWidget);
+      await tap(tester, frame('mic'));
+      await tap(tester, find.text('Take off'));
+      await tap(tester, find.text('Start over'));
+      expect(frame('mic'), findsOneWidget);
+      expect(binding.options['phone-screen-items'], '');
+      // Without its arrow the panel would be lost.
+      await tap(tester, frame('panel'));
+      expect(find.text('Take off'), findsNothing);
+      items.remove('panel');
+      expect(items.look('panel'), isNotNull);
+    });
+
+    testWidgets('nothing gets lost off the screen, or by a broken layout',
+        (tester) async {
+      binding.options['phone-screen-items'] =
+          '{"mic":{"x":9,"y":-3,"s":50,"o":0},"copy":{"x":"?"},"nope":{}}';
+      await show(tester);
+      final mic = tester.getRect(find.byKey(const ValueKey('mic')));
+      expect(mic.right, closeTo(2400 / 2.475, 0.5));
+      expect(mic.top, closeTo(0, 0.5));
+      expect(items.look('mic')!.size, ItemLook.biggest);
+      expect(items.look('mic')!.opacity, ItemLook.faintest);
+      binding.options['phone-screen-items'] = '{broken';
+      await tester.pumpWidget(const SizedBox());
+      await show(tester);
+      expect(find.byType(MicButton), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the card always comes back', (tester) async {
+      await customise(tester);
+      await tap(tester, frame('mic'));
+      final corner = await tester
+          .startGesture(tester.getCenter(find.byKey(const Key('edit-corner'))));
+      await corner.moveBy(const Offset(20, 20));
+      await tester.pump();
+      items.select(null);
+      await tester.pumpAndSettle();
+      await corner.up();
+      await tap(tester, find.text('Done'));
+      expect(items.editing.value, isFalse);
+      // Gone while it was being moved.
+      final bar = await tester.startGesture(tester.getCenter(
+          find.descendant(
+              of: find.byType(ScrollPad),
+              matching: find.byType(GestureDetector))));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(items.moving, isTrue);
+      await tester.pumpWidget(const SizedBox());
+      expect(items.moving, isFalse);
+      await bar.up();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('sideways and upright each have their own', (tester) async {
+      await show(tester);
+      items.remove('mic');
+      expect(binding.options['phone-screen-items'], contains('mic'));
+      await tester.pumpWidget(const SizedBox());
+      await show(tester, size: const Size(1080, 2400));
+      expect(find.byType(MicButton), findsOneWidget);
+    });
+  });
+
+  group('desktop pictures', () {
+    final p = DesktopPictures.shared;
+    Uint8List picture(int v) => Uint8List(200 * 100 * 4)
+      ..fillRange(0, 200 * 100 * 4, v);
+    Future<ui.Image> image() async {
+      final r = ui.PictureRecorder();
+      Canvas(r).drawColor(Colors.red, BlendMode.src);
+      return r.endRecording().toImageSync(200, 100);
+    }
+
+    setUp(p.clear);
+    tearDown(p.clear);
+
+    testWidgets('the one we go to shows until its own picture is here',
+        (tester) async {
+      final a = await image();
+      p.told(0, 3);
+      p.shown(p.came(picture(10)));
+      p.leave(a, 0, 1, 3, sure: true);
+      expect(p.cover, isNull, reason: 'never been there');
+      expect(p.label, (1, 3));
+      p.told(1, 3);
+      p.shown(p.came(picture(200)));
+      expect(p.label, isNotNull);
+      await tester.pump(const Duration(seconds: 1));
+      expect(p.label, isNull);
+
+      p.leave(a, 1, 0, 3, sure: true);
+      expect(p.cover, isNotNull);
+      // One that was still on its way from the desktop we left.
+      p.shown(p.came(picture(203)));
+      p.told(0, 3);
+      expect(p.cover, isNotNull);
+      p.shown(p.came(picture(10)));
+      expect(p.cover, isNull);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('one passed on the way, or a film, is not the new one',
+        (tester) async {
+      final a = await image();
+      void see(int v) => p.shown(p.came(picture(v)));
+      p.told(0, 3);
+      see(10);
+      for (final (from, to, v) in [(0, 1, 100), (1, 2, 200), (2, 1, 100), (1, 0, 10)]) {
+        p.leave(a, from, to, 3, sure: true);
+        p.told(to, 3);
+        see(v);
+        expect(p.seen, to);
+      }
+      p.leave(a, 0, 1, 3, sure: true);
+      p.leave(a, 1, 2, 3, sure: false);
+      see(100);
+      p.told(1, 3);
+      p.told(2, 3);
+      expect(p.cover, isNotNull);
+      see(40);
+      expect(p.cover, isNotNull);
+      see(200);
+      expect(p.cover, isNull);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('it never stays when the Mac did not switch', (tester) async {
+      final a = await image();
+      p.told(0, 2);
+      p.leave(a, 0, 1, 2, sure: true);
+      p.leave(a, 1, 0, 2, sure: false);
+      expect(p.cover, isNotNull);
+      await tester.pump(const Duration(seconds: 3));
+      expect(p.cover, isNull);
+      await tester.pump(const Duration(seconds: 1));
+    });
+  });
+
   testWidgets('mouse speed is set in the panel, and kept', (tester) async {
     await show(tester);
     await tester.tap(find.text('Mouse'));
@@ -1234,6 +1444,24 @@ void main() {
     ));
     await tester.pumpAndSettle();
     await save('mouse');
+    await tester.pumpWidget(const SizedBox());
+    binding.options['phone-side-panel-closed'] = 'Y';
+    binding.options['phone-screen-items'] =
+        '{"copy":{"x":0.3,"y":0.3,"s":1.4,"o":1},"spotlight":{"x":0.4,"y":0.6,"s":1,"o":0.5}}';
+    await show(tester, shot: key);
+    await save('own-screen');
+    ScreenItems.shared.edit();
+    await tester.pumpAndSettle();
+    await save('own-edit');
+    await tester.tap(find.byKey(const ValueKey('frame-copy')));
+    await tester.pumpAndSettle();
+    await save('own-selected');
+    await tester.tap(find.text('Add buttons'));
+    await tester.pumpAndSettle();
+    await save('own-add');
+    ScreenItems.shared.finish();
+    binding.options.remove('phone-side-panel-closed');
+    binding.options.remove('phone-screen-items');
     await tester.pumpWidget(const SizedBox());
     await show(tester, shot: key);
     await tester.tapAt(const Offset(700, 200));

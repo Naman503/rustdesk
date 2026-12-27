@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_hbb/common/widgets/peers_view.dart';
+import 'package:flutter_hbb/mobile/widgets/desktop_pictures.dart';
 import 'package:flutter_hbb/mobile/widgets/fast_lane.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/models/ab_model.dart';
@@ -1976,7 +1977,9 @@ class ImageModel with ChangeNotifier {
 
   onRgba(int display, Uint8List rgba) async {
     try {
+      final newDesktop = isMobile && DesktopPictures.shared.came(rgba);
       await decodeAndUpdate(display, rgba);
+      DesktopPictures.shared.shown(newDesktop);
     } catch (e) {
       debugPrint('onRgba error: $e');
     }

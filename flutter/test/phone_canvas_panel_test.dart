@@ -7,7 +7,10 @@ import 'package:flutter/rendering.dart';
 
 import 'package:flutter_hbb/generated_bridge.dart';
 import 'package:flutter_hbb/mobile/widgets/move_stick.dart';
+import 'package:flutter_hbb/mobile/widgets/panel_actions.dart';
 import 'package:flutter_hbb/mobile/widgets/pointer_speed.dart';
+import 'package:flutter_hbb/mobile/widgets/screen_items.dart';
+import 'package:flutter_hbb/mobile/widgets/screen_layer.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +21,8 @@ class _Binding extends Fake implements RustdeskImpl {
   @override
   String mainGetLocalOption({required String key, dynamic hint}) =>
       options[key] ?? '';
+  @override
+  String mainGetBuildinOption({required String key, dynamic hint}) => '';
   @override
   Future<void> mainSetLocalOption(
       {required String key, required String value, dynamic hint}) async {
@@ -37,6 +42,14 @@ class _Ffi extends Fake implements FFI {
 }
 
 class _Ffim extends Fake implements FfiModel {
+  @override
+  bool get keyboard => false;
+  @override
+  bool get viewOnly => false;
+  @override
+  bool get touchMode => false;
+  @override
+  final PeerInfo pi = PeerInfo();
   @override
   Rect? rect = const Rect.fromLTWH(0, 0, 2000, 1000);
 }
@@ -127,6 +140,7 @@ void main() {
 
   group('move stick', () {
     late _Binding binding;
+    late PanelActions actions;
     final key = GlobalKey();
     // The scale at which the whole 2000x1000 picture shows.
     double whole() {
@@ -156,6 +170,18 @@ void main() {
       await start(tester, 0);
       canvas.update(-400, -200, scale);
       ffi.canvasModel = canvas;
+      ScreenItems.shared.hold(upright: false, again: true);
+      void nop() {}
+      actions = PanelActions(
+          ffi: ffi,
+          onDisconnect: nop,
+          onKeyboard: nop,
+          onDisplay: nop,
+          onToggleTouchMode: nop,
+          onGestures: nop,
+          onChat: nop,
+          onMore: nop)
+        ..setOpen(false);
       await tester.pumpWidget(MaterialApp(
           debugShowCheckedModeBanner: false,
           home: RepaintBoundary(
@@ -169,7 +195,11 @@ void main() {
                         bottom: 0,
                         right: 0,
                         child: ColoredBox(color: Color(0xFF202020))),
-                    Positioned.fill(child: MoveStick(ffi: ffi))
+                    Positioned.fill(
+                        child: ScreenLayer(
+                            actions: actions,
+                            onDictated: (_) {},
+                            onEnter: () {}))
                   ])))));
     }
 
@@ -282,12 +312,12 @@ void main() {
             offsetMoreOrLessEquals(corner, epsilon: 0.5));
       }
       expect(canvas.x, -400);
-      expect(binding.options['phone-stick-place'], '0.0000,1.0000');
+      expect(binding.options['phone-screen-items'], contains('stick'));
       // The panel opens over it: out of the way, and back.
-      canvas.setMobileLeftInset(panel);
+      actions.setOpen(true);
       await settle(tester);
       expect(tester.getCenter(knob).dx, closeTo(panel + 46, 0.5));
-      canvas.setMobileLeftInset(0);
+      actions.setOpen(false);
       await settle(tester);
       expect(tester.getCenter(knob).dx, closeTo(46, 0.5));
     });
@@ -325,7 +355,7 @@ void main() {
       expect(tester.getCenter(knob),
           offsetMoreOrLessEquals(at + const Offset(-200, -100), epsilon: 0.5));
       expect(canvas.x, -400);
-      expect(binding.options['phone-stick-place'], isNotEmpty);
+      expect(binding.options['phone-screen-items'], isNotEmpty);
     });
   });
 }
