@@ -15,6 +15,7 @@ import 'package:flutter_hbb/mobile/widgets/edge_scroll_strip.dart';
 import 'package:flutter_hbb/mobile/widgets/fast_lane.dart';
 import 'package:flutter_hbb/mobile/widgets/phone_keyboard.dart';
 import 'package:flutter_hbb/mobile/widgets/mac_room.dart';
+import 'package:flutter_hbb/mobile/widgets/pointer_speed.dart';
 import 'package:flutter_hbb/mobile/widgets/side_panel.dart';
 import 'package:flutter_hbb/mobile/widgets/trackpad_touch.dart';
 import 'package:flutter_hbb/models/model.dart';
@@ -883,6 +884,22 @@ void main() {
         [for (final k in 'RSP'.split('')) 'ctrl+alt+VK_$k']);
   });
 
+  testWidgets('mouse speed is set in the panel, and kept', (tester) async {
+    await show(tester);
+    await tester.tap(find.text('Mouse'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mouse speed: 1.5×'), findsOneWidget);
+    await tester.drag(find.byType(Slider).first, const Offset(400, 0));
+    await tester.pump();
+    expect(PointerSpeed.speed, PointerSpeed.fastest);
+    await tester.tap(find.byType(Switch));
+    await tester.pump();
+    expect(PointerSpeed.boost, isFalse);
+    await tester.drag(find.byType(Slider).last, const Offset(-400, 0));
+    await tester.pump();
+    expect(PointerSpeed.stick, PointerSpeed.stickSlowest);
+  });
+
   testWidgets('speed choices: ready mixes and own ones', (tester) async {
     final sizes = <String>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -1202,6 +1219,21 @@ void main() {
         find.byType(SingleChildScrollView), const Offset(0, -600));
     await tester.pumpAndSettle();
     await save('speed-details-end');
+    await tester.pumpWidget(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(fontFamily: 'Roboto'),
+      home: RepaintBoundary(
+        key: key,
+        child: Container(
+          color: const Color(0xFF909098),
+          alignment: Alignment.centerLeft,
+          padding: const EdgeInsets.fromLTRB(SidePanel.width, 8, 8, 8),
+          child: const PointerChoices(),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await save('mouse');
     await tester.pumpWidget(const SizedBox());
     await show(tester, shot: key);
     await tester.tapAt(const Offset(700, 200));

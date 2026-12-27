@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/gestures.dart';
 
+import 'package:flutter_hbb/mobile/widgets/pointer_speed.dart';
 import 'package:flutter_hbb/mobile/widgets/trackpad_touch.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/common.dart';
@@ -91,6 +92,7 @@ class _RawTouchGestureDetectorRegionState
   Offset _cacheLongPressPosition = Offset(0, 0);
   // Timestamp of the last long press event.
   int _cacheLongPressPositionTs = 0;
+  final _pointerSpeed = PointerSpeed();
   double _mouseScrollIntegral = 0; // mouse scroll speed controller
   double _scale = 1;
 
@@ -362,6 +364,7 @@ class _RawTouchGestureDetectorRegionState
 
   onHoldDragStart(DragStartDetails d) async {
     lastDeviceKind = d.kind;
+    _pointerSpeed.start();
     if (isNotTouchBasedDevice()) {
       return;
     }
@@ -377,7 +380,10 @@ class _RawTouchGestureDetectorRegionState
     }
     if (!handleTouch) {
       if (isSpecialHoldDragActive) return;
-      await ffi.cursorModel.updatePan(d.delta, d.localPosition, handleTouch);
+      await ffi.cursorModel.updatePan(
+          _pointerSpeed.apply(d.delta, d.sourceTimeStamp),
+          d.localPosition,
+          handleTouch);
     }
   }
 
@@ -394,6 +400,7 @@ class _RawTouchGestureDetectorRegionState
     final TapDownDetails? lastTapDownDetails = _lastTapDownDetails;
     _lastTapDownDetails = null;
     lastDeviceKind = d.kind ?? lastDeviceKind;
+    _pointerSpeed.start();
     if (isNotTouchBasedDevice()) {
       return;
     }
@@ -456,7 +463,12 @@ class _RawTouchGestureDetectorRegionState
     if (inputModel.relativeMouseMode.value) {
       await inputModel.sendMobileRelativeMouseMove(d.delta.dx, d.delta.dy);
     } else {
-      await ffi.cursorModel.updatePan(d.delta, d.localPosition, handleTouch);
+      await ffi.cursorModel.updatePan(
+          handleTouch
+              ? d.delta
+              : _pointerSpeed.apply(d.delta, d.sourceTimeStamp),
+          d.localPosition,
+          handleTouch);
     }
   }
 

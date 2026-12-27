@@ -6,6 +6,7 @@ import 'package:flutter_hbb/mobile/widgets/desktop_buttons.dart';
 import 'package:flutter_hbb/mobile/widgets/edge_scroll_strip.dart';
 import 'package:flutter_hbb/mobile/widgets/fast_lane.dart';
 import 'package:flutter_hbb/mobile/widgets/mac_room.dart';
+import 'package:flutter_hbb/mobile/widgets/pointer_speed.dart';
 import 'package:flutter_hbb/mobile/widgets/read_button.dart';
 import 'package:flutter_hbb/mobile/widgets/speed_choices.dart';
 import 'package:flutter_hbb/models/model.dart';
@@ -355,6 +356,9 @@ class _SidePanelState extends State<SidePanel> {
                               : 'Pointer: slide to move the pointer, tap to click');
                         }),
                       if (canType && isMac) _trackpad(),
+                      if (showInput)
+                        _btn(Icons.ads_click, 'Mouse',
+                            () => showPointerChoices(context, SidePanel.width)),
                     ]),
                     if (canType && isMac) _speed(),
                     if (canType && isMac) _room(),

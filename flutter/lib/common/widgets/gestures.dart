@@ -204,7 +204,8 @@ class CustomTouchGestureRecognizer extends ScaleGestureRecognizer {
       DragUpdateDetails(
           globalPosition: d.focalPoint,
           localPosition: d.localFocalPoint,
-          delta: d.focalPointDelta);
+          delta: d.focalPointDelta,
+          sourceTimeStamp: d.sourceTimeStamp);
 
   DragEndDetails _getDragEndDetails(ScaleEndDetails d) =>
       DragEndDetails(velocity: d.velocity);
@@ -348,7 +349,8 @@ class HoldTapMoveGestureRecognizer extends GestureRecognizer {
             onHoldDragUpdate!(DragUpdateDetails(
                 globalPosition: event.position,
                 localPosition: event.localPosition,
-                delta: event.delta));
+                delta: event.delta,
+                sourceTimeStamp: event.timeStamp));
           }
         }
       }

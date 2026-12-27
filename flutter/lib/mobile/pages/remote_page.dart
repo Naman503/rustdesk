@@ -688,17 +688,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
             bottom: math.max(_keyboardCover, MicButton.size + 8),
             child: ScrollPad(ffi: gFFI),
           ),
-        // Moves the view with one thumb while zoomed in.
-        if (!inputModel.isPhysicalMouse.value)
-          Positioned.fill(
-            right: ScrollPad.width + ScrollPad.margin,
-            bottom: math.max(
-                _keyboardCover + 8,
-                MediaQuery.of(context).orientation == Orientation.portrait
-                    ? MicButton.size + 14
-                    : 8),
-            child: MoveStick(ffi: gFFI),
-          ),
         // Desktop buttons and mic; the keyboard has its own mic when it covers them.
         if (_keyboardCover == 0) ...[
           Positioned(
@@ -728,6 +717,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
             !_showMacKeyboard &&
             !(keyboardVisibilityController.isVisible && _showEdit))
           Positioned(top: 0, bottom: 0, left: 0, child: getSidePanel()),
+        // Moves the view with one thumb while zoomed in; anywhere on the screen.
+        if (!inputModel.isPhysicalMouse.value)
+          Positioned.fill(
+            bottom: _keyboardCover,
+            child: MoveStick(ffi: gFFI),
+          ),
         const Positioned.fill(child: CameraWindow()),
         if (_showMacKeyboard)
           Positioned.fill(

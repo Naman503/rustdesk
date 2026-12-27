@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 
 import 'package:flutter_hbb/generated_bridge.dart';
 import 'package:flutter_hbb/mobile/widgets/move_stick.dart';
+import 'package:flutter_hbb/mobile/widgets/pointer_speed.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -94,6 +95,36 @@ void main() {
         closeTo(-MoveStick.fastest, 0.01));
   });
 
+  group('mouse speed', () {
+    double gain(Map<String, String> options, double pixelsASecond) {
+      final b = _Binding()..options.addAll(options);
+      platformFFI.setBindingForTesting(b);
+      final p = PointerSpeed()..start();
+      final by = Offset(pixelsASecond * 0.008, 0);
+      var went = Offset.zero;
+      for (var i = 0; i < 40; i++) {
+        went = p.apply(by, Duration(milliseconds: 8 * i));
+      }
+      return went.dx / by.dx;
+    }
+
+    test('slow slides are fine, quick ones go further', () {
+      expect(gain({}, 50), closeTo(1.05, 0.01));
+      expect(gain({}, 1500), closeTo(3.3, 0.05));
+      expect(gain({}, 500), inExclusiveRange(1.3, 2.5));
+    });
+
+    test('is what was set, whatever was saved', () {
+      expect(gain({'phone-pointer-speed': '3.00'}, 50), closeTo(2.1, 0.01));
+      const steady = {'phone-pointer-steady': 'Y'};
+      expect(gain({...steady, 'phone-pointer-speed': '2'}, 50), 2);
+      expect(gain({...steady, 'phone-pointer-speed': '2'}, 1500), 2);
+      expect(gain({...steady, 'phone-pointer-speed': '99'}, 50), 4);
+      expect(gain({...steady, 'phone-pointer-speed': 'NaN'}, 50),
+          closeTo(1.5, 1e-9));
+    });
+  });
+
   group('move stick', () {
     late _Binding binding;
     final key = GlobalKey();
@@ -103,7 +134,21 @@ void main() {
       return min(v.width / 2000, v.height / 1000);
     }
 
-    Finder icon(IconData i) => find.byIcon(i);
+    final knob = find.byKey(const Key('stick-knob'));
+    final grip = find.byKey(const Key('stick-grip'));
+
+    Future<void> save(WidgetTester tester, String name) async {
+      final dir = Platform.environment['PANEL_SHOT'];
+      if (dir != null) {
+        await tester.runAsync(() async {
+          final b =
+              key.currentContext!.findRenderObject() as RenderRepaintBoundary;
+          final png = await (await b.toImage(pixelRatio: 1.3))
+              .toByteData(format: ui.ImageByteFormat.png);
+          await File('$dir/$name.png').writeAsBytes(png!.buffer.asUint8List());
+        });
+      }
+    }
 
     Future<void> show(WidgetTester tester, double scale) async {
       binding = _Binding();
@@ -116,10 +161,15 @@ void main() {
           home: RepaintBoundary(
               key: key,
               child: ColoredBox(
-                  color: const Color(0xFFB0B4C0),
+                  color: Colors.white,
                   child: Stack(children: [
-                    Positioned.fill(
-                        right: 50, bottom: 8, child: MoveStick(ffi: ffi))
+                    const Positioned(
+                        left: 870,
+                        top: 0,
+                        bottom: 0,
+                        right: 0,
+                        child: ColoredBox(color: Color(0xFF202020))),
+                    Positioned.fill(child: MoveStick(ffi: ffi))
                   ])))));
     }
 
@@ -127,16 +177,16 @@ void main() {
       await show(tester, 0.3);
       canvas.update(0, 0, whole());
       await tester.pump();
-      expect(icon(Icons.open_with), findsNothing);
+      expect(knob, findsNothing);
       canvas.update(0, 0, 1);
       await tester.pump();
-      expect(icon(Icons.open_with), findsOneWidget);
+      expect(knob, findsOneWidget);
     });
 
     testWidgets('moves the view where it is pushed, until let go',
         (tester) async {
       await show(tester, 1);
-      final at = tester.getCenter(icon(Icons.open_with));
+      final at = tester.getCenter(knob);
       final finger = await tester.startGesture(at);
       await finger.moveBy(const Offset(40, 0));
       for (var i = 0; i < 20; i++) {
@@ -144,19 +194,11 @@ void main() {
       }
       expect(canvas.x, lessThan(-700));
       expect(canvas.y, -200);
-      final dir = Platform.environment['PANEL_SHOT'];
-      if (dir != null) {
-        await tester.runAsync(() async {
-          final b =
-              key.currentContext!.findRenderObject() as RenderRepaintBoundary;
-          final png = await (await b.toImage(pixelRatio: 1.3))
-              .toByteData(format: ui.ImageByteFormat.png);
-          await File('$dir/stick.png').writeAsBytes(png!.buffer.asUint8List());
-        });
-      }
+      await save(tester, 'stick');
       await finger.up();
       final x = canvas.x;
       await tester.pump(const Duration(milliseconds: 200));
+      await save(tester, 'stick-rest');
       expect(canvas.x, x);
       // Never past the picture's edge.
       final again = await tester.startGesture(at);
@@ -171,25 +213,25 @@ void main() {
     testWidgets('double-tap shows it all, and again goes back',
         (tester) async {
       await show(tester, 1);
-      Future<void> twice(IconData i) async {
-        await tester.tap(icon(i));
+      Future<void> twice() async {
+        await tester.tap(knob);
         await tester.pump(const Duration(milliseconds: 80));
-        await tester.tap(icon(i));
+        await tester.tap(knob);
         await tester.pump();
       }
 
-      await twice(Icons.open_with);
+      await twice();
       expect(canvas.scale, closeTo(whole(), 1e-6));
       expect(canvas.zoomedIn, isFalse);
-      await twice(Icons.zoom_in);
+      await twice();
       expect(canvas.x, closeTo(-400, 0.01));
       expect(canvas.y, closeTo(-200, 0.01));
       expect(canvas.scale, closeTo(1, 1e-9));
       // Two slow taps are nothing.
       await tester.pump(const Duration(seconds: 1));
-      await tester.tap(icon(Icons.open_with));
+      await tester.tap(knob);
       await tester.pump(const Duration(milliseconds: 500));
-      await tester.tap(icon(Icons.open_with));
+      await tester.tap(knob);
       await tester.pump(const Duration(milliseconds: 500));
       expect(canvas.scale, closeTo(1, 1e-9));
     });
@@ -215,7 +257,7 @@ void main() {
     testWidgets('may go away under a thumb', (tester) async {
       await show(tester, 1);
       final finger =
-          await tester.startGesture(tester.getCenter(icon(Icons.open_with)));
+          await tester.startGesture(tester.getCenter(knob));
       await finger.moveBy(const Offset(20, 0));
       await tester.pumpWidget(const SizedBox());
       await finger.moveBy(const Offset(20, 0));
@@ -223,20 +265,67 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('starts on the right; its dot drags it to any corner, at once',
+        (tester) async {
+      await show(tester, 1);
+      expect(tester.getCenter(knob).dx, greaterThan(970 * 0.8));
+      for (final (by, corner) in const [
+        (Offset(-2000, -2000), Offset(46, 46)),
+        (Offset(2000, 2000), Offset(970 - 46, 436 - 46)),
+        (Offset(-2000, 0), Offset(46, 436 - 46)),
+      ]) {
+        final finger = await tester.startGesture(tester.getCenter(grip));
+        await finger.moveBy(by);
+        await finger.up();
+        await tester.pump();
+        expect(tester.getCenter(knob),
+            offsetMoreOrLessEquals(corner, epsilon: 0.5));
+      }
+      expect(canvas.x, -400);
+      expect(binding.options['phone-stick-place'], '0.0000,1.0000');
+      // The panel opens over it: out of the way, and back.
+      canvas.setMobileLeftInset(panel);
+      await settle(tester);
+      expect(tester.getCenter(knob).dx, closeTo(panel + 46, 0.5));
+      canvas.setMobileLeftInset(0);
+      await settle(tester);
+      expect(tester.getCenter(knob).dx, closeTo(46, 0.5));
+    });
+
+    testWidgets('goes as fast as set', (tester) async {
+      Future<double> went(String speed) async {
+        await show(tester, 1);
+        binding.options['phone-move-stick-speed'] = speed;
+        final finger = await tester.startGesture(tester.getCenter(knob));
+        await finger.moveBy(const Offset(40, 0));
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await finger.up();
+        final x = canvas.x;
+        await tester.pumpWidget(const SizedBox());
+        return -400 - x;
+      }
+
+      final usual = await went('');
+      expect(usual, greaterThan(50));
+      expect(await went('2.00'), closeTo(2 * usual, 1));
+    });
+
     testWidgets('hold and drag places it, without moving the view',
         (tester) async {
       await show(tester, 1);
-      final at = tester.getCenter(icon(Icons.open_with));
+      final at = tester.getCenter(knob);
       final finger = await tester.startGesture(at);
       await tester.pump(const Duration(milliseconds: 600));
-      await finger.moveBy(const Offset(200, -100));
+      await finger.moveBy(const Offset(-200, -100));
       await tester.pump(const Duration(milliseconds: 100));
       await finger.up();
       await tester.pump();
-      expect(tester.getCenter(icon(Icons.open_with)),
-          offsetMoreOrLessEquals(at + const Offset(200, -100), epsilon: 0.5));
+      expect(tester.getCenter(knob),
+          offsetMoreOrLessEquals(at + const Offset(-200, -100), epsilon: 0.5));
       expect(canvas.x, -400);
-      expect(binding.options['phone-move-stick-at'], isNotEmpty);
+      expect(binding.options['phone-stick-place'], isNotEmpty);
     });
   });
 }
