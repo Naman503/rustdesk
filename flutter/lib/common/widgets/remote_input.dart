@@ -528,6 +528,7 @@ class _RawTouchGestureDetectorRegionState
     } else {
       // mobile
       _scale = 1;
+      if (!isSpecialHoldDragActive) ffi.canvasModel.settleBesidePanel();
       // No idea why we need to set the view style to "" here.
       // bind.sessionSetViewStyle(sessionId: sessionId, value: "");
     }

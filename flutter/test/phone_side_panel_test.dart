@@ -17,6 +17,7 @@ import 'package:flutter_hbb/mobile/widgets/mac_room.dart';
 import 'package:flutter_hbb/mobile/widgets/side_panel.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
+import 'package:flutter_hbb/mobile/widgets/speed_choices.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uuid/uuid.dart';
 
@@ -35,6 +36,42 @@ class _Binding extends Fake implements RustdeskImpl {
       {required UuidValue sessionId, required int fps, dynamic hint}) async {
     pictures.add('fps $fps');
   }
+
+  @override
+  Future<String> sessionAlternativeCodecs(
+          {required UuidValue sessionId, dynamic hint}) async =>
+      '{"vp8":true,"av1":false,"h264":false,"h265":true}';
+
+  @override
+  Future<String?> sessionGetOption(
+          {required UuidValue sessionId,
+          required String arg,
+          dynamic hint}) async =>
+      options[arg];
+
+  @override
+  Future<void> sessionPeerOption(
+      {required UuidValue sessionId,
+      required String name,
+      required String value,
+      dynamic hint}) async {
+    options[name] = value;
+  }
+
+  @override
+  Future<void> sessionChangePreferCodec(
+      {required UuidValue sessionId, dynamic hint}) async {
+    pictures.add('encoder ${options['codec-preference']}');
+  }
+
+  @override
+  Future<void> sessionToggleOption(
+      {required UuidValue sessionId,
+      required String value,
+      dynamic hint}) async {
+    options[value] = options[value] == 'Y' ? '' : 'Y';
+  }
+
   final keys = <String>[];
   final scrolled = <int>[];
 
@@ -755,6 +792,8 @@ void main() {
     await tester.tap(find.text('Fast mode'));
     await tester.pumpAndSettle();
     expect(find.text('Measuring…'), findsOneWidget);
+    await tester.tap(find.text('Details'));
+    await tester.pump();
     // Sizes need Earshot; the rest doesn't.
     await tester.tap(find.text('Small'));
     expect(lane.picture, isNull);
@@ -764,13 +803,48 @@ void main() {
     await tester.pump();
     expect(lane.picture, Picture.fastest);
     await tester.tap(find.text('Medium'));
-    await tester.tap(find.text('Good'));
-    await tester.tap(find.text('30'));
+    await tester.ensureVisible(find.text('90'));
+    await tester.tap(find.text('90'));
     await tester.pump();
-    expect(lane.picture, Picture.balanced);
-    expect(binding.options['phone-picture'], 'medium,33,30');
-    expect(sizes, ['small', 'medium', 'medium', 'medium']);
-    expect(binding.pictures, ['quality 12', 'fps 60', 'quality 33', 'fps 30']);
+    expect(lane.picture, const Picture('medium', 12, 90));
+    expect(binding.options['phone-picture'], 'medium,12,90');
+    expect(sizes, ['small', 'medium', 'medium']);
+    expect(binding.pictures, ['quality 12', 'fps 60', 'fps 90']);
+    // Quality goes out once, when the slider is let go.
+    binding.pictures.clear();
+    await tester.ensureVisible(find.byType(Slider));
+    final slide =
+        await tester.startGesture(tester.getCenter(find.byType(Slider)));
+    await slide.moveBy(const Offset(30, 0));
+    await tester.pump();
+    await slide.moveBy(const Offset(400, 0));
+    await tester.pump();
+    expect(binding.pictures, isEmpty);
+    await slide.up();
+    await tester.pump();
+    expect(binding.pictures, ['quality 100']);
+    // Only what the Mac can do is offered.
+    expect(find.text('H264'), findsNothing);
+    await tester.ensureVisible(find.text('VP8'));
+    await tester.tap(find.text('VP8'));
+    await tester.pump();
+    expect(binding.pictures, ['quality 100', 'encoder vp8']);
+    await tester.ensureVisible(find.text('Off, a bit lighter'));
+    await tester.tap(find.text('Off, a bit lighter'));
+    await tester.tap(find.text('Off, a bit lighter'));
+    await tester.pump();
+    expect(binding.options['disable-audio'], 'Y');
+    // Realtime brings the fast lane back.
+    await tester.tap(find.text('With the picture'));
+    expect(lane.on, isFalse);
+    await tester.ensureVisible(find.text('Realtime'));
+    await tester.tap(find.text('Realtime'));
+    await tester.pump();
+    expect(lane.on, isTrue);
+    expect(lane.picture, const Picture('small', 10, 120));
+    await tester.tap(find.text('Details')); // closed again for the next test
+    await tester.pump();
+    expect(find.byType(Slider), findsNothing);
   });
 
   testWidgets('the panel asks for the fast lane, then shows it on',
@@ -992,7 +1066,33 @@ void main() {
     await tester.pumpAndSettle();
     ffi.qualityMonitorModel.updateQualityStatus({'delay': '84'});
     await tester.pump();
+    await tester.tapAt(const Offset(900, 20));
+    await tester.pumpAndSettle();
+    // The card by itself: a dialog isn't in these pictures.
+    await tester.pumpWidget(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(fontFamily: 'Roboto'),
+      home: RepaintBoundary(
+        key: key,
+        child: Container(
+          color: const Color(0xFF909098),
+          alignment: Alignment.centerLeft,
+          padding: const EdgeInsets.fromLTRB(SidePanel.width, 8, 8, 8),
+          child: SpeedChoices(ffi: ffi),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
     await save('speed');
+    await tester.tap(find.text('Details'));
+    await tester.pumpAndSettle();
+    await save('speed-details');
+    await tester.drag(
+        find.byType(SingleChildScrollView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    await save('speed-details-end');
+    await tester.pumpWidget(const SizedBox());
+    await show(tester, shot: key);
     await tester.tapAt(const Offset(700, 200));
     await tester.pumpAndSettle();
     lane.detach(speed);

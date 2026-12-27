@@ -2462,6 +2462,7 @@ class CanvasModel with ChangeNotifier {
   }
 
   _resetCanvasOffset(int displayWidth, int displayHeight) {
+    _revealTimer?.cancel();
     _x = (size.width - displayWidth * _scale) / 2;
     _y = (size.height - displayHeight * _scale) / 2;
     if (isMobile) {
@@ -2479,21 +2480,35 @@ class CanvasModel with ChangeNotifier {
   Timer? _revealTimer;
 
   /// Where a picture side may start in a view of `view`: centred while there is room
-  /// for it, else anywhere that leaves no empty space beyond `lead`/`trail` (what the
+  /// for it (but never under `lead`/`trail`), else anywhere that leaves no empty space beyond `lead`/`trail` (what the
   /// panel and strips cover, so nothing stays hidden under them).
   @visibleForTesting
   static double clampOffset(double offset, double view, double image,
       {double lead = 0, double trail = 0}) {
     final free = view - image;
-    if (free >= lead + trail) return free / 2;
+    if (free >= lead + trail) {
+      return (free / 2).clamp(lead, free - trail).toDouble();
+    }
     final lo = min(free - trail, free / 2), hi = max(lead, free / 2);
     return offset.clamp(lo, hi).toDouble();
   }
 
+  /// The side panel opened, closed, or came back: the picture moves over with it, so what
+  /// was in view stays in view.
   void setMobileLeftInset(double v) {
+    final by = v - mobileLeftInset;
+    if (by == 0) return;
     mobileLeftInset = v;
-    _keepOnScreen();
-    notifyListeners();
+    _slideTo(_x + by, _y);
+  }
+
+  /// After a pinch or a two-finger move: a picture let go with its left edge just under
+  /// the open panel comes out from there. Further left was meant.
+  void settleBesidePanel() {
+    if (mobileLeftInset <= 0 || _locked) return;
+    if (_x < mobileLeftInset && _x > -mobileLeftInset / 2) {
+      _slideTo(mobileLeftInset, _y);
+    }
   }
 
   void _keepOnScreen() {
@@ -2514,7 +2529,6 @@ class CanvasModel with ChangeNotifier {
         mobileLeftInset, 0, v.width - _rightStrip, v.height - _bottomStrip);
     final at = Rect.fromLTWH(
         _x + r.left * _scale, _y + r.top * _scale, r.width * _scale, r.height * _scale);
-    final w = getDisplayWidth() * _scale, h = getDisplayHeight() * _scale;
     var tx = _x, ty = _y;
     if (at.left < area.left || at.right > area.right) {
       tx += area.left + area.width * 0.2 - at.left;
@@ -2522,10 +2536,17 @@ class CanvasModel with ChangeNotifier {
     if (at.top < area.top || at.bottom > area.bottom) {
       ty += area.top + area.height * 0.35 - at.top;
     }
+    _slideTo(tx, ty);
+  }
+
+  void _slideTo(double tx, double ty) {
+    _revealTimer?.cancel();
+    final v = getSize();
+    final w = getDisplayWidth() * _scale, h = getDisplayHeight() * _scale;
+    if (w <= 0 || h <= 0 || v.width <= 0 || v.height <= 0) return;
     tx = clampOffset(tx, v.width, w, lead: mobileLeftInset, trail: _rightStrip);
     ty = clampOffset(ty, v.height, h, trail: _bottomStrip);
     if ((tx - _x).abs() < 1 && (ty - _y).abs() < 1) return;
-    _revealTimer?.cancel();
     var step = 0;
     _revealTimer = Timer.periodic(const Duration(milliseconds: 16), (t) {
       step++;
@@ -2927,7 +2948,6 @@ class CanvasModel with ChangeNotifier {
       // unreachable
       return;
     }
-    final maxX = 0.0;
     final minX = _size.width + (imageRect.left - imageRect.right) * _scale;
     final maxY = 0.0;
     final minY = _size.height + (imageRect.top - imageRect.bottom) * _scale;
@@ -2935,7 +2955,10 @@ class CanvasModel with ChangeNotifier {
         parent.target?.cursorModel.getCanvasOffsetToCenterCursor() ??
             Offset.zero;
     if (minX < 0) {
-      _x = min(max(offsetToCenter.dx, minX), maxX);
+      // In the middle of what the side panel leaves free.
+      _x = clampOffset(offsetToCenter.dx + mobileLeftInset / 2, _size.width,
+          _size.width - minX,
+          lead: mobileLeftInset, trail: _rightStrip);
     } else {
       // _size.width > (imageRect.right, imageRect.left) * _scale, we should not change _x
     }

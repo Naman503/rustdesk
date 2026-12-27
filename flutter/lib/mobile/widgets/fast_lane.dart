@@ -24,6 +24,12 @@ class Picture {
   static const fast = Picture('small', 25, 30);
   static const fastest = Picture('small', 12, 60);
 
+  /// As far as RustDesk on the Mac goes: it takes no quality below 10, nor more pictures.
+  /// The Mac's encoder lets a picture out when the next one comes in, so more of them
+  /// a second also means each one waits less.
+  static const realtime = Picture('small', lowest, 120);
+  static const lowest = 10;
+
   static Picture? parse(String s) {
     final p = s.split(',');
     if (p.length != 3 || !const {'full', 'medium', 'small'}.contains(p[0])) {

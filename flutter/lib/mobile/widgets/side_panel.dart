@@ -53,12 +53,19 @@ class _SidePanelState extends State<SidePanel> {
   @override
   void initState() {
     super.initState();
-    ffi.canvasModel.mobileLeftInset = _open ? SidePanel.width : 0;
+    _cover(_open ? SidePanel.width : 0);
+  }
+
+  /// It also comes and goes with the keyboard, in the middle of a build.
+  void _cover(double width) {
+    final canvas = ffi.canvasModel;
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => canvas.setMobileLeftInset(width));
   }
 
   @override
   void dispose() {
-    ffi.canvasModel.mobileLeftInset = 0;
+    _cover(0);
     super.dispose();
   }
 

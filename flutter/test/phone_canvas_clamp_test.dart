@@ -17,6 +17,12 @@ void main() {
     expect(at(-300, 970, 2000), -300);
   });
 
+  test('a picture that fits beside the open panel is never under it', () {
+    // Centred it would start at 110, under the panel's 124.
+    expect(at(0, 970, 750, lead: 124, trail: 48), 124);
+    expect(at(0, 970, 750, trail: 48), 110);
+  });
+
   test('what the panel and strips cover can be moved clear of them', () {
     expect(at(500, 970, 2000, lead: 124, trail: 48), 124);
     expect(at(-5000, 970, 2000, lead: 124, trail: 48), -1078);
