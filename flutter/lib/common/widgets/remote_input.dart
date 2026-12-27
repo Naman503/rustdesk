@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/gestures.dart';
 
+import 'package:flutter_hbb/mobile/widgets/trackpad_touch.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/consts.dart';
@@ -115,14 +116,31 @@ class _RawTouchGestureDetectorRegionState
   InputModel get inputModel => widget.inputModel;
   bool get handleTouch => (isDesktop || isWebDesktop) || ffiModel.touchMode;
   SessionID get sessionId => ffi.sessionId;
+  /// Phone: two fingers go to the Mac as on its own trackpad, when switched on.
+  late final TrackpadTouch _trackpad = TrackpadTouch(ffi);
+
+  /// Decided when two fingers come down, and kept until the next time: changing over in
+  /// the middle would make the picture jump.
+  bool _asTrackpad = false;
+
+  @override
+  void dispose() {
+    _trackpad.dispose();
+    super.dispose();
+  }
+
   bool get canvasLocked => isMobile && ffi.canvasModel.locked;
 
   @override
   Widget build(BuildContext context) {
-    return RawGestureDetector(
+    final region = RawGestureDetector(
       child: widget.child,
       gestures: makeGestures(context),
     );
+    return isMobile
+        ? Listener(
+            onPointerDown: (_) => _trackpad.stopRolling(), child: region)
+        : region;
   }
 
   bool isNotTouchBasedDevice() {
@@ -472,9 +490,15 @@ class _RawTouchGestureDetectorRegionState
     if (isNotTouchBasedDevice()) {
       return;
     }
+    _asTrackpad = isMobile &&
+        !widget.isCamera &&
+        !isSpecialHoldDragActive &&
+        _trackpad.on;
     if (isSpecialHoldDragActive) {
       // Initialize the last focal point to calculate deltas manually.
       _lastSpecialHoldDragFocalPoint = d.focalPoint;
+    } else if (_asTrackpad) {
+      _trackpad.start();
     }
   }
 
@@ -489,6 +513,11 @@ class _RawTouchGestureDetectorRegionState
       final delta = d.focalPoint - _lastSpecialHoldDragFocalPoint;
       _lastSpecialHoldDragFocalPoint = d.focalPoint;
       await ffi.cursorModel.updatePan(delta * 2.0, d.focalPoint, handleTouch);
+      return;
+    }
+
+    if (_asTrackpad) {
+      _trackpad.update(d);
       return;
     }
 
@@ -528,7 +557,11 @@ class _RawTouchGestureDetectorRegionState
     } else {
       // mobile
       _scale = 1;
-      if (!isSpecialHoldDragActive) ffi.canvasModel.settleBesidePanel();
+      if (_asTrackpad) {
+        _trackpad.end(d);
+      } else if (!isSpecialHoldDragActive) {
+        ffi.canvasModel.settleBesidePanel();
+      }
       // No idea why we need to set the view style to "" here.
       // bind.sessionSetViewStyle(sessionId: sessionId, value: "");
     }

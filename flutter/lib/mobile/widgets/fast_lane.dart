@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 
 const _kLaneOffOption = 'phone-fast-lane-off';
 const _kFastModeOption = 'phone-fast-mode'; // before there were choices
+const _kTrackpadOption = 'phone-trackpad';
 const _kPictureOption = 'phone-picture';
 
 /// How the Mac's picture is sent: its size, its quality (RustDesk's percentage) and how
@@ -75,6 +76,11 @@ class FastLane extends ChangeNotifier {
   bool wanted = true;
   bool get on => control == 'on' && wanted;
 
+  /// Two fingers on the picture zoom and scroll in the Mac's apps instead of moving the
+  /// picture. Only over the fast lane: RustDesk has no zoom for the Mac.
+  bool trackpad = false;
+  bool get trackpadOn => trackpad && on;
+
   /// Our own pointer moves, in picture pixels, to know them when RustDesk reports them back.
   final _moves = <(DateTime, Offset)>[];
 
@@ -98,6 +104,7 @@ class FastLane extends ChangeNotifier {
     _held.clear();
     _slowAt = null;
     wanted = bind.mainGetLocalOption(key: _kLaneOffOption) != 'Y';
+    trackpad = bind.mainGetLocalOption(key: _kTrackpadOption) == 'Y';
     picture = Picture.parse(bind.mainGetLocalOption(key: _kPictureOption)) ??
         (bind.mainGetLocalOption(key: _kFastModeOption) == 'Y'
             ? Picture.fast
@@ -155,6 +162,13 @@ class FastLane extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setTrackpad(bool v) {
+    if (v && !wanted) setWanted(true);
+    trackpad = v;
+    bind.mainSetLocalOption(key: _kTrackpadOption, value: v ? 'Y' : '');
+    notifyListeners();
+  }
+
   /// RustDesk keeps quality and pictures a second for the next time by itself.
   void setPicture(Picture p) {
     final session = _session;
@@ -184,6 +198,23 @@ class FastLane extends ChangeNotifier {
     return true;
   }
 
+  bool get _open {
+    final slow = _slowAt;
+    return on &&
+        !_held.containsValue(false) &&
+        (slow == null || now().difference(slow) > _settle);
+  }
+
+  /// Two fingers apart or together, at the pointer: 0.1 is 10% bigger than just before.
+  /// There is no usual way for it, so it's dropped when the lane isn't open.
+  void pinch(double by) {
+    if (_session != null && _open && by != 0) _send({'t': 'z', 'by': by});
+  }
+
+  void pinchEnded() {
+    if (_session != null && control == 'on') _send({'t': 'z', 'end': true});
+  }
+
   /// Whether this event takes the fast lane. A release goes the way its press went, and
   /// the lane opens only once nothing can still be waiting on the usual way.
   bool _carries(UuidValue session, {String? hold, bool down = false}) {
@@ -193,10 +224,7 @@ class FastLane extends ChangeNotifier {
     if (hold != null && !down && _held.containsKey(hold)) {
       fast = _held.remove(hold)! && control == 'on';
     } else {
-      final slow = _slowAt;
-      fast = on &&
-          !_held.containsValue(false) &&
-          (slow == null || t.difference(slow) > _settle);
+      fast = _open;
       if (hold != null && down) _held[hold] = fast;
     }
     if (!fast) _slowAt = t;

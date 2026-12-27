@@ -2558,6 +2558,67 @@ class CanvasModel with ChangeNotifier {
     });
   }
 
+  /// The scale that just fits the whole picture.
+  double get _wholeScale {
+    final v = getSize();
+    final w = getDisplayWidth(), h = getDisplayHeight();
+    return w <= 0 || h <= 0 ? 0 : min(v.width / w, v.height / h);
+  }
+
+  /// Phone: part of the picture is out of view.
+  bool get zoomedIn => _wholeScale > 0 && _scale > _wholeScale * 1.05;
+
+  /// Phone: where `toggleWhole` goes back to. How wide the picture was, and the part of it
+  /// in the middle, so it still holds when the Mac's picture changes size.
+  ({double width, Offset middle, Offset? display})? _zoomedPlace;
+
+  /// Not on another display, nor when the phone was turned and it would show it all anyway.
+  bool get canZoomBack {
+    final p = _zoomedPlace;
+    return p != null &&
+        !zoomedIn &&
+        _wholeScale > 0 &&
+        p.display == parent.target?.ffiModel.rect?.topLeft &&
+        p.width / getDisplayWidth() > _wholeScale * 1.05;
+  }
+
+  void panBy(Offset by) {
+    if (_locked) return;
+    _x += by.dx;
+    _y += by.dy;
+    _touchPanned();
+    notifyListeners();
+  }
+
+  /// Phone: the whole picture, or back to the place zoomed in to before.
+  void toggleWhole() {
+    if (_locked) return;
+    final v = getSize();
+    final dw = getDisplayWidth(), dh = getDisplayHeight();
+    if (_wholeScale <= 0) return;
+    final back = _zoomedPlace;
+    if (zoomedIn) {
+      _zoomedPlace = (
+        width: dw * _scale,
+        middle: Offset((v.width / 2 - _x) / (dw * _scale),
+            (v.height / 2 - _y) / (dh * _scale)),
+        display: parent.target?.ffiModel.rect?.topLeft,
+      );
+      _scale = _wholeScale;
+      _x = (v.width - dw * _scale) / 2;
+      _y = (v.height - dh * _scale) / 2;
+    } else if (back != null && canZoomBack) {
+      _zoomedPlace = null;
+      _scale = back.width / dw;
+      _x = v.width / 2 - back.middle.dx * dw * _scale;
+      _y = v.height / 2 - back.middle.dy * dh * _scale;
+    } else {
+      return;
+    }
+    _touchPanned();
+    notifyListeners();
+  }
+
   void _touchPanned() {
     _lastTouchPan = DateTime.now();
     _revealTimer?.cancel();
@@ -2845,6 +2906,7 @@ class CanvasModel with ChangeNotifier {
   // mobile only
   updateScale(double v, Offset focalPoint) {
     if (parent.target?.imageModel.image == null) return;
+    _zoomedPlace = null;
     final s = _scale;
     _scale *= v;
     final maxs = parent.target?.imageModel.maxScale ?? 1;
@@ -2880,6 +2942,7 @@ class CanvasModel with ChangeNotifier {
     _x = 0;
     _y = 0;
     _scale = 1.0;
+    _zoomedPlace = null;
     _locked = false;
     _lastViewStyle = ViewStyle.defaultViewStyle();
     _timerMobileFocusCanvasCursor?.cancel();

@@ -33,6 +33,7 @@ import '../widgets/phone_keyboard.dart';
 import '../widgets/earshot_link.dart';
 import '../widgets/fast_lane.dart';
 import '../widgets/mac_room.dart';
+import '../widgets/move_stick.dart';
 import '../widgets/side_panel.dart';
 
 final initText = '1' * 1024;
@@ -686,6 +687,17 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           Positioned.fill(
             bottom: math.max(_keyboardCover, MicButton.size + 8),
             child: ScrollPad(ffi: gFFI),
+          ),
+        // Moves the view with one thumb while zoomed in.
+        if (!inputModel.isPhysicalMouse.value)
+          Positioned.fill(
+            right: ScrollPad.width + ScrollPad.margin,
+            bottom: math.max(
+                _keyboardCover + 8,
+                MediaQuery.of(context).orientation == Orientation.portrait
+                    ? MicButton.size + 14
+                    : 8),
+            child: MoveStick(ffi: gFFI),
           ),
         // Desktop buttons and mic; the keyboard has its own mic when it covers them.
         if (_keyboardCover == 0) ...[

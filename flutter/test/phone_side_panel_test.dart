@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -15,6 +16,7 @@ import 'package:flutter_hbb/mobile/widgets/fast_lane.dart';
 import 'package:flutter_hbb/mobile/widgets/phone_keyboard.dart';
 import 'package:flutter_hbb/mobile/widgets/mac_room.dart';
 import 'package:flutter_hbb/mobile/widgets/side_panel.dart';
+import 'package:flutter_hbb/mobile/widgets/trackpad_touch.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/mobile/widgets/speed_choices.dart';
@@ -132,6 +134,8 @@ class _Canvas extends Fake implements CanvasModel {
   @override
   double get scale => 1;
   @override
+  int getDisplayWidth() => 2000;
+  @override
   void setMobileLeftInset(double v) => mobileLeftInset = v;
 }
 
@@ -141,11 +145,22 @@ class _FfiModel extends Fake implements FfiModel {
   @override
   bool get viewOnly => false;
   @override
-  bool get touchMode => false;
+  bool touchMode = false;
   @override
   bool get isPeerAndroid => false;
   @override
   final PeerInfo pi = PeerInfo()..platform = kPeerPlatformMacOS;
+}
+
+class _Cursor extends Fake implements CursorModel {
+  int asked = 0;
+
+  /// As if beside the picture.
+  @override
+  Future<bool> move(double x, double y) async {
+    asked++;
+    return false;
+  }
 }
 
 class _FFI extends Fake implements FFI {
@@ -154,6 +169,8 @@ class _FFI extends Fake implements FFI {
       QualityMonitorModel(WeakReference(this));
   @override
   final CanvasModel canvasModel = _Canvas();
+  @override
+  final CursorModel cursorModel = _Cursor();
   @override
   final FfiModel ffiModel = _FfiModel();
   @override
@@ -704,6 +721,100 @@ void main() {
           'm': ['cmd']
         },
       ]);
+    });
+
+    testWidgets('two fingers zoom or scroll, never both', (tester) async {
+      final pad = TrackpadTouch(ffi);
+      addTearDown(pad.dispose);
+      lane.told({'control': 'on'});
+      expect(pad.on, isFalse);
+      lane.setTrackpad(true);
+      addTearDown(() => lane.setTrackpad(false));
+      expect(pad.on, isTrue);
+      expect(binding.options['phone-trackpad'], 'Y');
+
+      Future<void> fingers(List<(double, double)> to,
+          {int count = 2, Velocity v = Velocity.zero}) async {
+        pad.start();
+        for (final (y, scale) in to) {
+          pad.update(ScaleUpdateDetails(
+              localFocalPoint: Offset(100, y),
+              scale: scale,
+              pointerCount: count));
+          await tester.pump(const Duration(milliseconds: 12));
+        }
+        pad.end(ScaleEndDetails(velocity: v));
+        await tester.pump(const Duration(milliseconds: 12));
+      }
+
+      await fingers([(100, 1), (102, 1.1), (103, 1.21), (103, 1.21)]);
+      expect([for (final e in sent) (e as Map)['t']], ['z', 'z', 'z']);
+      expect((sent[0] as Map)['by'], closeTo(0.1, 1e-9));
+      expect((sent[1] as Map)['by'], closeTo(0.1, 1e-9));
+      expect(sent[2], {'t': 'z', 'end': true});
+
+      sent.clear();
+      binding.scrolled.clear();
+      await fingers([(100, 1), (120, 1.02), (150, 1.04)]);
+      expect(binding.scrolled, [20, 30]);
+      expect(sent, isEmpty);
+      // A resting pair of fingers, or a single one, does nothing.
+      binding.scrolled.clear();
+      await fingers([(100, 1), (103, 1.02)]);
+      await fingers([(100, 1), (190, 1)], count: 1);
+      expect(binding.scrolled, isEmpty);
+      expect(sent, isEmpty);
+
+      // A flick rolls on, until a finger comes down.
+      await fingers([(100, 1), (120, 1)],
+          v: const Velocity(pixelsPerSecond: Offset(0, 2000)));
+      // The roll runs on real time.
+      await tester.runAsync(
+          () => Future.delayed(const Duration(milliseconds: 60)));
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(binding.scrolled.length, greaterThan(1));
+      pad.stopRolling();
+      final n = binding.scrolled.length;
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(binding.scrolled.length, n);
+
+      // The lane drops in the middle and comes back: no leap to catch up.
+      ScaleUpdateDetails to(double scale) => ScaleUpdateDetails(
+          localFocalPoint: const Offset(100, 100),
+          scale: scale,
+          pointerCount: 2);
+      pad.start();
+      pad.update(to(1));
+      pad.update(to(1.2));
+      await tester.pump(const Duration(milliseconds: 12));
+      lane.told({'control': 'off'});
+      pad.update(to(2));
+      await tester.pump(const Duration(milliseconds: 12));
+      lane.told({'control': 'on'});
+      sent.clear();
+      pad.update(to(2.2));
+      pad.update(to(2.42));
+      await tester.pump(const Duration(milliseconds: 12));
+      expect((sent.single as Map)['by'], closeTo(0.1, 1e-9));
+      pad.start();
+      await tester.pump(const Duration(milliseconds: 12));
+
+      // Fingers beside the picture: neither scrolls nor rolls on.
+      final cursor = ffi.cursorModel as _Cursor;
+      (ffi.ffiModel as _FfiModel).touchMode = true;
+      binding.scrolled.clear();
+      const fast = Velocity(pixelsPerSecond: Offset(0, 2000));
+      await fingers([(100, 1), (120, 1)], v: fast);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(cursor.asked, 1);
+      expect(binding.scrolled, isEmpty);
+      sent.clear();
+
+      // Without the fast lane two fingers move the phone's own view.
+      lane.setWanted(false);
+      expect(pad.on, isFalse);
+      lane.pinch(0.2);
+      expect(sent, isEmpty);
     });
 
     test('knows its own pointer moves when they come back', () {

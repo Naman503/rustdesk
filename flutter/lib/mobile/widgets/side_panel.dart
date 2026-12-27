@@ -41,6 +41,9 @@ class SidePanel extends StatefulWidget {
   /// Space the open panel takes from the left edge (logical pixels).
   static const double width = 124;
 
+  /// And the closed one: its arrow and the reading buttons.
+  static const double closedWidth = 56;
+
   @override
   State<SidePanel> createState() => _SidePanelState();
 }
@@ -215,6 +218,29 @@ class _SidePanelState extends State<SidePanel> {
         },
       );
 
+  /// Lit: two fingers zoom and scroll in the Mac's apps, as on its trackpad.
+  Widget _trackpad() => AnimatedBuilder(
+        animation: FastLane.shared,
+        builder: (context, _) {
+          final lane = FastLane.shared;
+          return _btn(
+            Icons.pinch,
+            'Trackpad',
+            switch (lane.control) {
+              'ask' => lane.ask,
+              'on' => () {
+                  lane.setTrackpad(!lane.trackpadOn);
+                  showToast(lane.trackpad
+                      ? 'Two fingers zoom and scroll in the Mac\'s app'
+                      : 'Two fingers zoom and move your own view');
+                },
+              _ => null,
+            },
+            color: lane.trackpadOn ? Colors.lightGreenAccent : Colors.white,
+          );
+        },
+      );
+
   /// The Mac's camera and microphone. Lit when on.
   Widget _room() => AnimatedBuilder(
         animation: Listenable.merge([MacRoom.shared, FastLane.shared]),
@@ -328,6 +354,7 @@ class _SidePanelState extends State<SidePanel> {
                               ? 'Touch: tap where you want to click'
                               : 'Pointer: slide to move the pointer, tap to click');
                         }),
+                      if (canType && isMac) _trackpad(),
                     ]),
                     if (canType && isMac) _speed(),
                     if (canType && isMac) _room(),
