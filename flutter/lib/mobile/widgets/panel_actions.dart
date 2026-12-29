@@ -41,6 +41,13 @@ class PanelActions {
   final VoidCallback onChat;
   final VoidCallback onMore;
 
+  /// The Mac's own screens are black and its keyboard and mouse blocked, so nobody there
+  /// sees the work. Call [privacyChanged] when it changes.
+  final bool Function()? isPrivate;
+
+  /// Switches that; null when the Mac can't.
+  final VoidCallback? Function(BuildContext context)? onPrivate;
+
   PanelActions({
     required this.ffi,
     required this.onDisconnect,
@@ -50,7 +57,11 @@ class PanelActions {
     required this.onGestures,
     required this.onChat,
     required this.onMore,
+    this.isPrivate,
+    this.onPrivate,
   });
+
+  void privacyChanged() => _touch.value++;
 
   /// Whether the panel is open.
   late final ValueNotifier<bool> open =
@@ -165,6 +176,27 @@ class PanelActions {
     );
   }
 
+  PanelAction _private() {
+    final on = isPrivate?.call() ?? false;
+    return PanelAction(
+      'private',
+      on ? Icons.visibility_off : Icons.visibility,
+      'Private',
+      // Whether it can is only known by asking, as in the Display menu.
+      onPrivate == null ? null : (c) => _switchPrivate(c),
+      color: on ? _lit : Colors.white,
+    );
+  }
+
+  void _switchPrivate(BuildContext context) {
+    final go = onPrivate?.call(context);
+    if (go == null) {
+      showToast('This Mac can\'t hide its screen');
+    } else {
+      go();
+    }
+  }
+
   /// Where Earshot is heard: this phone (Mac silent) or the Mac. Dim while Earshot
   /// isn't linked (its voice then comes with RustDesk's own sound).
   PanelAction _audioFrom() {
@@ -242,6 +274,7 @@ class PanelActions {
         (
           'At the Mac',
           [
+            _private(),
             PanelAction('camera', Icons.videocam, 'Camera',
                 canRoom || room.camera ? (_) => room.toggleCamera() : null,
                 color: room.camera ? _lit : Colors.white),

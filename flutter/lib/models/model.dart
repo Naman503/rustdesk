@@ -897,6 +897,15 @@ class FfiModel with ChangeNotifier {
     final text = evt['text'];
     final link = evt['link'];
 
+    // On the phone it's one tap on or off, and comes back on with every connection: nothing
+    // to say OK to.
+    if (isAndroid && type == 'custom-nocancel' && title == 'Privacy mode') {
+      showToast(text == 'Enter privacy mode'
+          ? 'Private: the Mac\'s own screen is black until you disconnect'
+          : 'The Mac\'s own screen shows again');
+      return;
+    }
+
     // The peer-gone detector reconnects under `restarting-show` rather than an error title, so
     // it needs naming here too. By its own title, not the type: an explicitly restarted remote
     // device reaches the same type from a path this change does not touch.

@@ -199,8 +199,12 @@ class _FFI extends Fake implements FFI {
 void main() {
   late _Binding binding;
   late _FFI ffi;
+  late PanelActions panelActions;
+  var private = false, canHide = true;
 
   setUp(() {
+    private = false;
+    canHide = true;
     binding = _Binding();
     platformFFI.setBindingForTesting(binding);
     ffi = _FFI();
@@ -216,7 +220,7 @@ void main() {
     addTearDown(tester.view.reset);
     void nop() {}
     ScreenItems.shared.hold(upright: size.height > size.width, again: true);
-    final actions = PanelActions(
+    final actions = panelActions = PanelActions(
       ffi: ffi,
       onDisconnect: nop,
       onKeyboard: nop,
@@ -225,6 +229,8 @@ void main() {
       onGestures: nop,
       onChat: nop,
       onMore: nop,
+      isPrivate: () => private,
+      onPrivate: (_) => canHide ? () => private = !private : null,
     );
     await tester.pumpWidget(MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -631,6 +637,29 @@ void main() {
     expect(calls.length, 4, reason: 'switched off in the panel');
     flow.setWanted(true);
     expect(calls.last, 'show');
+  });
+
+  testWidgets('Private hides the Mac\'s screen, and lights while it does',
+      (tester) async {
+    await show(tester);
+    final button = find.bySemanticsLabel('Private');
+    await tester.scrollUntilVisible(button, 100,
+        scrollable: find
+            .descendant(
+                of: find.byType(SidePanel), matching: find.byType(Scrollable))
+            .first);
+    expect(find.byIcon(Icons.visibility), findsOneWidget);
+    await tester.tap(button);
+    expect(private, isTrue);
+    panelActions.privacyChanged();
+    await tester.pump();
+    expect(find.byIcon(Icons.visibility_off), findsOneWidget);
+    // Off again, whether or not the Mac still says it can.
+    await tester.tap(button);
+    expect(private, isFalse);
+    canHide = false;
+    await tester.tap(button);
+    expect(private, isFalse);
   });
 
   test('nothing starts on top of another thing', () {
