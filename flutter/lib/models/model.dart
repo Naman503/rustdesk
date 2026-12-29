@@ -252,6 +252,8 @@ class FfiModel with ChangeNotifier {
   clear() {
     _pi = PeerInfo();
     lastUserDisplay = null;
+    privacyConfirmed = false;
+    _ownPrivacySince = null;
     _cancelPendingMonitorRestore();
     _secure = null;
     _direct = null;
@@ -888,9 +890,26 @@ class FfiModel with ChangeNotifier {
         type, title, text, dialogManager, sessionId, peerId, sessions);
   }
 
+  /// The Mac said its own screens are black, in this connection. The saved option isn't
+  /// that: it stays on while the connection is down and the screens show again.
+  bool privacyConfirmed = false;
+
+  void _setPrivacyConfirmed(bool v) {
+    if (privacyConfirmed == v) return;
+    privacyConfirmed = v;
+    notifyListeners();
+  }
+
   /// Handle the message box event based on [evt] and [id].
   handleMsgBox(Map<String, dynamic> evt, SessionID sessionId, String peerId) {
     if (parent.target == null) return;
+    if (evt['title'] == 'Privacy mode' && evt['text'] == 'Enter privacy mode') {
+      _setPrivacyConfirmed(true);
+    } else if (evt['title'] == 'Connection Error' ||
+        evt['title'] == 'Connecting...' ||
+        '${evt['type']}'.startsWith('restarting')) {
+      _setPrivacyConfirmed(false);
+    }
     final dialogManager = parent.target!.dialogManager;
     final type = evt['type'];
     final title = evt['title'];
@@ -983,7 +1002,8 @@ class FfiModel with ChangeNotifier {
     } else {
       var hasRetry = evt['hasRetry'] == 'true';
       if (!hasRetry) {
-        hasRetry = shouldAutoRetryOnOffline(type, title, text);
+        hasRetry = shouldAutoRetryOnOffline(type, title, text) ||
+            _heldByOwnPrivacy(text, sessionId);
       }
       showMsgBox(sessionId, type, title, text, link, hasRetry, dialogManager);
     }
@@ -1009,6 +1029,22 @@ class FfiModel with ChangeNotifier {
     }
     _androidDocumentPickerInterruptedConnection = false;
     reconnect(parent.target!.dialogManager, sessionId, false);
+  }
+
+  DateTime? _ownPrivacySince;
+
+  /// After a dropped connection the Mac takes up to 30 s to notice, and until then lets
+  /// nobody in because of the privacy mode this phone itself switched on.
+  bool _heldByOwnPrivacy(dynamic text, SessionID sessionId) {
+    if (!isAndroid ||
+        text != 'Someone turns on privacy mode, exit' ||
+        !bind.sessionGetToggleOptionSync(
+            sessionId: sessionId, arg: 'privacy-mode')) {
+      return false;
+    }
+    final now = DateTime.now();
+    final since = _ownPrivacySince ??= now;
+    return now.difference(since).inSeconds < 45;
   }
 
   /// Auto-retry check for "Remote desktop is offline" error.
@@ -1355,6 +1391,9 @@ class FfiModel with ChangeNotifier {
 
   /// Handle the peer info event based on [evt].
   handlePeerInfo(Map<String, dynamic> evt, String peerId, bool isCache) async {
+    // A new connection: the Mac has not said so yet.
+    _setPrivacyConfirmed(false);
+    _ownPrivacySince = null;
     parent.target?.chatModel.voiceCallStatus.value = VoiceCallStatus.notStarted;
 
     _queryAuditGuid(peerId);
@@ -1836,6 +1875,7 @@ class FfiModel with ChangeNotifier {
         PrivacyModeState.find(peerId).value =
             privacyModeImpl ?? initDefaultPrivacyMode;
       } else {
+        _setPrivacyConfirmed(false);
         PrivacyModeState.find(peerId).value = '';
       }
     } catch (e) {

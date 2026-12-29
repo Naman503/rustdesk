@@ -101,6 +101,7 @@ class FastLane extends ChangeNotifier {
   void attach(UuidValue session, Display? Function() display) {
     _session = session;
     _display = display;
+    _dark = exposed = false;
     _held.clear();
     _slowAt = null;
     wanted = bind.mainGetLocalOption(key: _kLaneOffOption) != 'Y';
@@ -115,6 +116,8 @@ class FastLane extends ChangeNotifier {
     if (_session != session) return;
     _session = null;
     _display = null;
+    // Left on purpose: no need to wait whether the phone comes back.
+    setDark(false);
     _sentAt = null;
     lost();
   }
@@ -127,6 +130,7 @@ class FastLane extends ChangeNotifier {
     }
     control = 'off';
     fastMode = false;
+    exposed = false;
     askingCode = null;
     _sentAt = null;
     _moves.clear();
@@ -141,7 +145,11 @@ class FastLane extends ChangeNotifier {
     fastMode = j['fast'] == true;
     askingCode = null;
     // The size stays as chosen; the Mac undoes it whenever the phone leaves.
-    if (was != 'on' && control == 'on') _sendSize();
+    if (was != 'on' && control == 'on') {
+      // First, so nothing shows while the size changes.
+      if (_dark) _ch.invokeMethod('dark', {'on': true});
+      _sendSize();
+    }
     notifyListeners();
   }
 
@@ -184,6 +192,31 @@ class FastLane extends ChangeNotifier {
     }
     if (control == 'on') _sendSize();
     notifyListeners();
+  }
+
+  /// The laptop's own backlight off, besides RustDesk's black picture: that comes back for
+  /// a moment when the screen changes its size or the connection drops.
+  bool _dark = false;
+
+  /// A screen at the Mac still shows the work, though it was asked to be private.
+  bool exposed = false;
+
+  void darkTold(Map<String, dynamic> j) {
+    final now = _dark && j['exposed'] == true;
+    if (now == exposed) return;
+    exposed = now;
+    if (now) {
+      showToast('Not private: another screen at the Mac still shows your work',
+          timeout: const Duration(seconds: 6));
+    }
+    notifyListeners();
+  }
+
+  void setDark(bool v) {
+    if (v == _dark) return;
+    _dark = v;
+    exposed = false;
+    if (control == 'on') _ch.invokeMethod('dark', {'on': v});
   }
 
   void _sendSize() {

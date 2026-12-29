@@ -116,9 +116,21 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   var _showMacKeyboard = false; // the app's own see-through keyboard
 
   Worker? _waylandKeyboardGateWorker;
-  Worker? _privacyWorker;
-  // Kept: a page of the same Mac that closes later takes it away from under this one.
-  late final RxString _privacy = PrivacyModeState.find(widget.id);
+
+  /// Only as the Mac confirmed it: the button must never say Private when it isn't.
+  bool get _private => gFFI.ffiModel.privacyConfirmed;
+  bool _wasPrivate = false;
+
+  void _privacyMayHaveChanged() {
+    // As chosen, not as confirmed: it stays dark while a dropped connection comes back.
+    FastLane.shared.setDark(bind.sessionGetToggleOptionSync(
+        sessionId: sessionId, arg: 'privacy-mode'));
+    final now = _private;
+    if (now == _wasPrivate) return;
+    _wasPrivate = now;
+    _actions.privacyChanged();
+  }
+
   bool _waylandKeyboardGateInitialized = false;
 
   InputModel get inputModel => gFFI.inputModel;
@@ -142,7 +154,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         () => gFFI.ffiModel.pi.tryGetDisplayIfNotAllDisplay());
     EarshotLink.shared.connect(widget.id, this);
     ScreenItems.shared.editing.addListener(_editingChanged);
-    _privacyWorker = ever(_privacy, (_) => _actions.privacyChanged());
+    gFFI.ffiModel.addListener(_privacyMayHaveChanged);
     if (isAndroid) FlowField.shared.onText = _typeDictated;
     gFFI.start(
       widget.id,
@@ -216,7 +228,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     }
     EarshotLink.shared.disconnect(this);
     ScreenItems.shared.editing.removeListener(_editingChanged);
-    _privacyWorker?.dispose();
+    gFFI.ffiModel.removeListener(_privacyMayHaveChanged);
     ScreenItems.shared.finish();
     PhoneDictation.shared.cancel();
     HardwareKeyboard.instance.removeHandler(_handleLocalKeyEvent);
@@ -656,16 +668,17 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   late final _actions = PanelActions(
         ffi: gFFI,
-        isPrivate: () => _privacy.isNotEmpty,
+        isPrivate: () => _private,
         onPrivate: (context) {
-          final state = _privacy;
+          final on = _private;
           final can =
               gFFI.ffiModel.pi.features.privacyMode && gFFI.ffiModel.keyboard;
-          if (!can && state.isEmpty) return null;
+          if (!can && !on) return null;
+          final state = (on ? 'on' : '').obs;
           final change = toolbarPrivacyMode(state, context, widget.id, gFFI)
               .firstOrNull
               ?.onChanged;
-          return change == null ? null : () => change(state.isEmpty);
+          return change == null ? null : () => change(!on);
         },
         onDisconnect: () => clientClose(sessionId, gFFI),
         onKeyboard: () {

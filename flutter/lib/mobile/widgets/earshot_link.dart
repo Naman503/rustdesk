@@ -106,6 +106,9 @@ class EarshotLink extends ChangeNotifier {
       case 'room':
         MacRoom.shared.told(
             jsonDecode(call.arguments as String) as Map<String, dynamic>);
+      case 'dark':
+        FastLane.shared.darkTold(
+            jsonDecode(call.arguments as String) as Map<String, dynamic>);
       case 'picture':
         MacRoom.shared.show(call.arguments as Uint8List);
       case 'mode':

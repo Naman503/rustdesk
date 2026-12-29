@@ -178,13 +178,18 @@ class PanelActions {
 
   PanelAction _private() {
     final on = isPrivate?.call() ?? false;
+    final exposed = on && FastLane.shared.exposed;
     return PanelAction(
       'private',
-      on ? Icons.visibility_off : Icons.visibility,
-      'Private',
+      on && !exposed ? Icons.visibility_off : Icons.visibility,
+      exposed ? 'Exposed' : 'Private',
       // Whether it can is only known by asking, as in the Display menu.
       onPrivate == null ? null : (c) => _switchPrivate(c),
-      color: on ? _lit : Colors.white,
+      color: exposed
+          ? Colors.orangeAccent
+          : on
+              ? _lit
+              : Colors.white,
     );
   }
 

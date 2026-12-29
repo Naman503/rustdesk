@@ -654,6 +654,15 @@ void main() {
     panelActions.privacyChanged();
     await tester.pump();
     expect(find.byIcon(Icons.visibility_off), findsOneWidget);
+    FastLane.shared
+      ..setDark(true)
+      ..darkTold({'exposed': true});
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byIcon(Icons.visibility_off), findsNothing);
+    expect(find.bySemanticsLabel('Exposed'), findsOneWidget);
+    FastLane.shared.setDark(false);
+    panelActions.privacyChanged();
+    await tester.pump();
     // Off again, whether or not the Mac still says it can.
     await tester.tap(button);
     expect(private, isFalse);
@@ -967,6 +976,37 @@ void main() {
       expect(lane.isOwnMove(100, 200), isFalse);
       later(16000);
       expect(lane.isOwnMove(500, 200), isFalse);
+    });
+
+    test('the laptop goes dark before its screen changes size', () {
+      lane.setPicture(Picture.fastest);
+      lane.setDark(true);
+      expect(sent, isEmpty, reason: 'nobody to tell yet');
+      lane.told({'control': 'on', 'fast': false});
+      expect(sent, ['dark', 'fast']);
+      // The link dropped and came back: told again.
+      lane.lost();
+      lane.told({'control': 'on', 'fast': false});
+      expect(sent, ['dark', 'fast', 'dark', 'fast']);
+      lane.setDark(true);
+      expect(sent.length, 4);
+      lane.setDark(false);
+      expect(sent.last, 'dark');
+      // A screen that can't go black must not pass for private.
+      lane.darkTold({'exposed': true});
+      expect(lane.exposed, isFalse, reason: 'late: off by now');
+      lane.setDark(true);
+      lane.darkTold({'exposed': true});
+      expect(lane.exposed, isTrue);
+      lane.setDark(false);
+      expect(lane.exposed, isFalse);
+      // Not carried into the next session.
+      lane.setDark(true);
+      lane.attach(session, () => null);
+      sent.clear();
+      lane.lost();
+      lane.told({'control': 'on', 'fast': true});
+      expect(sent, isNot(contains('dark')));
     });
 
     test('the chosen picture comes back with the phone', () {

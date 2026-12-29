@@ -102,6 +102,10 @@ object EarshotLink {
                             .put("size", call.argument<String>("size")).toString())
                         result.success(null)
                     }
+                    "dark" -> {
+                        queueFrame('B', JSONObject().put("dark", call.argument<Boolean>("on") == true).toString())
+                        result.success(null)
+                    }
                     "room" -> {
                         micWanted = call.argument<Boolean>("mic") == true
                         queueFrame('R', JSONObject().put("camera", call.argument<Boolean>("camera") == true)
@@ -350,6 +354,7 @@ object EarshotLink {
                     emit("picture", payload)
                 }
                 'R' -> emit("room", String(payload))
+                'B' -> emit("dark", String(payload))
                 'W' -> emit("word", String(payload))
                 'F' -> {
                     player?.flush(JSONObject(String(payload)).optLong("pos", -1))
