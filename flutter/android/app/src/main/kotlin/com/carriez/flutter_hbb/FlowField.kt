@@ -212,7 +212,7 @@ object FlowField {
         main.removeCallbacks(over)
         main.removeCallbacks(settle)
         if (state == State.IDLE) return
-        send(last = true)
+        if (state != State.ARMED) send(last = true)
         audio()?.unregisterAudioRecordingCallback(recording)
         state = State.IDLE
         closeUnseen()
@@ -227,8 +227,9 @@ object FlowField {
 
     private fun changed() {
         if (clearing || state == State.IDLE) return
-        // A finger on a key of the unseen keyboard.
-        if (state == State.ARMED && (view?.text?.length ?: 0) < 3) { empty(); return }
+        // Nobody has spoken yet: a finger on the unseen keyboard, which also offers to paste
+        // what was copied. None of that may reach the Mac.
+        if (state == State.ARMED) { empty(); return }
         main.removeCallbacks(settle)
         main.postDelayed(settle, SETTLE_MS)
     }
@@ -259,8 +260,10 @@ object FlowField {
     private class Field(a: Activity) : EditText(a) {
         init {
             showSoftInputOnFocus = false
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN or
+                EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             contentDescription = "Text for the Mac"
             background = null
