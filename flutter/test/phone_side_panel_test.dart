@@ -15,6 +15,7 @@ import 'package:flutter_hbb/mobile/widgets/desktop_pictures.dart';
 import 'package:flutter_hbb/mobile/widgets/edge_scroll_strip.dart';
 import 'package:flutter_hbb/mobile/widgets/erase_button.dart';
 import 'package:flutter_hbb/mobile/widgets/fast_lane.dart';
+import 'package:flutter_hbb/mobile/widgets/flow_field.dart';
 import 'package:flutter_hbb/mobile/widgets/phone_keyboard.dart';
 import 'package:flutter_hbb/mobile/widgets/mac_room.dart';
 import 'package:flutter_hbb/mobile/widgets/move_stick.dart';
@@ -591,6 +592,45 @@ void main() {
     final sent = binding.keys.length;
     await tester.pump(const Duration(seconds: 2));
     expect(binding.keys.length, sent);
+  });
+
+  test('Wispr Flow has a field only when text can go to the Mac', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const channel = MethodChannel('phone_flow');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <String>[], typed = <String>[];
+    messenger.setMockMethodCallHandler(channel, (c) async {
+      calls.add(c.method);
+      return null;
+    });
+    final flow = FlowField.shared..onText = typed.add;
+    addTearDown(() {
+      flow
+        ..setPossible(false)
+        ..onText = null;
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+
+    flow.setPossible(true);
+    flow.setPossible(true);
+    expect(calls, ['show']);
+    await messenger.handlePlatformMessage(
+        'phone_flow',
+        const StandardMethodCodec()
+            .encodeMethodCall(const MethodCall('text', 'said this')),
+        (_) {});
+    expect(typed, ['said this']);
+
+    flow.setPossible(false);
+    flow.setPossible(true);
+    flow.setWanted(false);
+    expect(calls, ['show', 'hide', 'show', 'hide']);
+    flow.setPossible(false);
+    flow.setPossible(true);
+    expect(calls.length, 4, reason: 'switched off in the panel');
+    flow.setWanted(true);
+    expect(calls.last, 'show');
   });
 
   test('nothing starts on top of another thing', () {

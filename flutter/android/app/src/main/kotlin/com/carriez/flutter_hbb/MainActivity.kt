@@ -93,6 +93,7 @@ class MainActivity : FlutterActivity() {
         initFlutterChannel(flutterMethodChannel!!)
         EarshotLink.attach(this, flutterEngine.dartExecutor.binaryMessenger)
         Dictation.attach(this, flutterEngine.dartExecutor.binaryMessenger)
+        FlowField.attach(this, flutterEngine.dartExecutor.binaryMessenger)
         thread {
             try {
                 setCodecInfo()
@@ -257,6 +258,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         documentPicker.close()
+        FlowField.detach(this)
         Log.e(logTag, "onDestroy")
         // The process can outlive the UI whenever something keeps it alive:
         // MainService, or the accessibility InputService on its own. Only the

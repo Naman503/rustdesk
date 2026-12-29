@@ -26,6 +26,7 @@ import '../../utils/image.dart';
 import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
 import '../widgets/dictation.dart';
+import '../widgets/flow_field.dart';
 import '../widgets/desktop_pictures.dart';
 import '../widgets/panel_actions.dart';
 import '../widgets/phone_keyboard.dart';
@@ -138,6 +139,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         () => gFFI.ffiModel.pi.tryGetDisplayIfNotAllDisplay());
     EarshotLink.shared.connect(widget.id, this);
     ScreenItems.shared.editing.addListener(_editingChanged);
+    if (isAndroid) FlowField.shared.onText = _typeDictated;
     gFFI.start(
       widget.id,
       loginMethod: widget.loginMethod,
@@ -202,6 +204,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   @override
   Future<void> dispose() async {
     FastLane.shared.detach(sessionId);
+    _typingOver?.cancel();
+    // Not if another session's page has it by now.
+    if (isAndroid && FlowField.shared.onText == _typeDictated) {
+      FlowField.shared.setPossible(false);
+      FlowField.shared.onText = null;
+    }
     EarshotLink.shared.disconnect(this);
     ScreenItems.shared.editing.removeListener(_editingChanged);
     ScreenItems.shared.finish();
@@ -305,7 +313,22 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         ),
       );
 
+  Timer? _typingOver;
+
   void onSoftKeyboardChanged(bool visible) {
+    _typingOver?.cancel();
+    if (!visible && isAndroid && _showEdit) {
+      // Closed with the phone's own Back. Not at once: it also closes for a moment while
+      // being opened again.
+      _typingOver = Timer(const Duration(milliseconds: 600), () {
+        if (!mounted || !_showEdit || keyboardVisibilityController.isVisible) {
+          return;
+        }
+        setState(() => _showEdit = false);
+        _mobileFocusNode.unfocus();
+        _physicalFocusNode.requestFocus();
+      });
+    }
     if (!visible) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
       // [pi.version.isNotEmpty] -> check ready or not, avoid login without soft-keyboard
@@ -744,7 +767,15 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       !(keyboardVisibilityController.isVisible && _showEdit);
 
   /// The scroll bar, the stick and the buttons over the picture.
-  Widget _screenLayer() => Positioned.fill(
+  Widget _screenLayer() {
+    if (isAndroid) {
+      FlowField.shared.setPossible(_canType &&
+          inputModel.keyboardInputAllowed &&
+          !ScreenItems.shared.editing.value &&
+          !_showEdit &&
+          !keyboardVisibilityController.isVisible);
+    }
+    return Positioned.fill(
         child: ScreenLayer(
           actions: _actions,
           onDictated: _typeDictated,
@@ -755,6 +786,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           covered: _keyboardCover,
         ),
       );
+  }
 
   void _editingChanged() {
     if (!mounted) return;

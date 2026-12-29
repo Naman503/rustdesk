@@ -5,6 +5,7 @@ import 'package:flutter_hbb/mobile/widgets/desktop_buttons.dart';
 import 'package:flutter_hbb/mobile/widgets/earshot_link.dart';
 import 'package:flutter_hbb/mobile/widgets/edge_scroll_strip.dart';
 import 'package:flutter_hbb/mobile/widgets/fast_lane.dart';
+import 'package:flutter_hbb/mobile/widgets/flow_field.dart';
 import 'package:flutter_hbb/mobile/widgets/mac_room.dart';
 import 'package:flutter_hbb/mobile/widgets/pointer_speed.dart';
 import 'package:flutter_hbb/mobile/widgets/screen_items.dart';
@@ -70,6 +71,7 @@ class PanelActions {
     MacDesktops.shared,
     EarshotLink.shared,
     FastLane.shared,
+    FlowField.shared,
     _room,
   ]);
 
@@ -146,6 +148,23 @@ class PanelActions {
     );
   }
 
+  /// Lit: Wispr Flow's own floating button can show while the keyboard is closed.
+  PanelAction _flow() {
+    final flow = FlowField.shared;
+    return PanelAction(
+      'flow',
+      Icons.graphic_eq,
+      'Flow',
+      (_) {
+        flow.setWanted(!flow.wanted);
+        showToast(flow.wanted
+            ? 'Wispr Flow can type without the keyboard'
+            : 'Wispr Flow needs the keyboard open');
+      },
+      color: flow.wanted ? _lit : Colors.white,
+    );
+  }
+
   /// Where Earshot is heard: this phone (Mac silent) or the Mac. Dim while Earshot
   /// isn't linked (its voice then comes with RustDesk's own sound).
   PanelAction _audioFrom() {
@@ -189,6 +208,7 @@ class PanelActions {
           if (canType)
             PanelAction(
                 'keyboard', Icons.keyboard, 'Keyboard', (_) => onKeyboard()),
+          if (canType && isAndroid) _flow(),
           if (showInput)
             PanelAction('touch', touch ? Icons.touch_app : Icons.mouse,
                 touch ? 'Touch' : 'Pointer', (_) {
