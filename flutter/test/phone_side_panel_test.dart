@@ -17,6 +17,7 @@ import 'package:flutter_hbb/mobile/widgets/erase_button.dart';
 import 'package:flutter_hbb/mobile/widgets/fast_lane.dart';
 import 'package:flutter_hbb/mobile/widgets/phone_keyboard.dart';
 import 'package:flutter_hbb/mobile/widgets/mac_room.dart';
+import 'package:flutter_hbb/mobile/widgets/move_stick.dart';
 import 'package:flutter_hbb/mobile/widgets/panel_actions.dart';
 import 'package:flutter_hbb/mobile/widgets/pointer_speed.dart';
 import 'package:flutter_hbb/mobile/widgets/screen_items.dart';
@@ -590,6 +591,37 @@ void main() {
     final sent = binding.keys.length;
     await tester.pump(const Duration(seconds: 2));
     expect(binding.keys.length, sent);
+  });
+
+  test('nothing starts on top of another thing', () {
+    const round = Size.square(MicButton.size);
+    const desktop = Size(DesktopButton.width, DesktopButton.height);
+    const sizes = {
+      'scroll': Size(ScrollPad.width, ScrollPad.height),
+      'stick': Size.square(MoveStick.size),
+      'left': desktop,
+      'right': desktop,
+      'mic': round,
+      'enter': round,
+      'erase': round,
+    };
+    for (final upright in [false, true]) {
+      final box = upright ? const Size(436, 970) : const Size(970, 436);
+      final rects = {
+        for (final e in sizes.entries)
+          e.key: Rect.fromCenter(
+              center: ScreenLayer.home(e.key, box, upright),
+              width: e.value.width,
+              height: e.value.height)
+      };
+      for (final a in rects.entries) {
+        expect((Offset.zero & box).intersect(a.value), a.value, reason: a.key);
+        for (final b in rects.entries.where((b) => b.key != a.key)) {
+          expect(a.value.overlaps(b.value), isFalse,
+              reason: '${a.key} on ${b.key}, upright: $upright');
+        }
+      }
+    }
   });
 
   testWidgets('Enter waits for the last dictated words', (tester) async {

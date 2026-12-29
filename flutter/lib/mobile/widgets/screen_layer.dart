@@ -128,7 +128,8 @@ class ScreenLayer extends StatelessWidget {
         const s = MoveStick.size;
         final at = before('phone-stick-place');
         return at == null
-            ? Offset(w - 58 - s / 2, h - 66 - s / 2)
+            // Left of Erase.
+            ? Offset(w - 80 - s / 2, h - 66 - s / 2)
             : Offset(at.dx * (w - s) + s / 2, at.dy * (h - s) + s / 2);
       case 'panel':
         return Offset(_panelArrow.width / 2, h / 2);
