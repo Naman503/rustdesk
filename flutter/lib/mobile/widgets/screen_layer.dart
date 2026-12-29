@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/mobile/widgets/desktop_buttons.dart';
 import 'package:flutter_hbb/mobile/widgets/dictation.dart';
 import 'package:flutter_hbb/mobile/widgets/edge_scroll_strip.dart';
+import 'package:flutter_hbb/mobile/widgets/erase_button.dart';
 import 'package:flutter_hbb/mobile/widgets/move_stick.dart';
 import 'package:flutter_hbb/mobile/widgets/panel_actions.dart';
 import 'package:flutter_hbb/mobile/widgets/read_button.dart';
@@ -93,6 +94,9 @@ class ScreenLayer extends StatelessWidget {
       if (typing && mic)
         'enter': _Thing('Enter', const Size.square(MicButton.size),
             EnterButton(onEnter: onEnter)),
+      if (mac)
+        'erase': _Thing('Erase', const Size.square(MicButton.size),
+            EraseButton(onErase: actions.erase)),
     };
   }
 
@@ -133,6 +137,11 @@ class ScreenLayer extends StatelessWidget {
             h / 2 + _panelArrow.height / 2 + 21 + (id == 'stop' ? 50 : 0));
       case 'enter':
         return Offset(w - side, h - row);
+      case 'erase':
+        // Over Enter; upright the scroll bar is there.
+        return upright
+            ? Offset(w - side - 60 - 188, h - row)
+            : Offset(w - side, h - row - 60);
       case 'mic':
         return Offset(w - side - 60, h - row);
       case 'right':

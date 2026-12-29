@@ -95,6 +95,10 @@ class PanelActions {
         command: cmd);
   }
 
+  void erase({required bool word}) {
+    if (canType) key('VK_BACK', alt: word);
+  }
+
   void earshot(String name) => key(name, ctrl: true, alt: true);
 
   /// Where a card opened by a button starts: beside the open panel.
@@ -274,6 +278,7 @@ class PanelActions {
             press('last-app', Icons.swap_horiz, 'Last app', 'VK_TAB',
                 cmd: true),
             press('enter', Icons.keyboard_return, 'Enter', 'VK_ENTER'),
+            press('erase', Icons.backspace_outlined, 'Erase', 'VK_BACK'),
             press('esc', Icons.cancel_outlined, 'Esc', 'VK_ESCAPE'),
           ]
         ),

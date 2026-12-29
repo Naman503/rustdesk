@@ -59,6 +59,7 @@ class ScreenItems extends ChangeNotifier {
     'right',
     'mic',
     'enter',
+    'erase',
   ];
 
   var _looks = <String, ItemLook?>{};

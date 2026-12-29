@@ -13,6 +13,7 @@ import 'package:flutter_hbb/mobile/widgets/desktop_buttons.dart';
 import 'package:flutter_hbb/mobile/widgets/earshot_link.dart';
 import 'package:flutter_hbb/mobile/widgets/desktop_pictures.dart';
 import 'package:flutter_hbb/mobile/widgets/edge_scroll_strip.dart';
+import 'package:flutter_hbb/mobile/widgets/erase_button.dart';
 import 'package:flutter_hbb/mobile/widgets/fast_lane.dart';
 import 'package:flutter_hbb/mobile/widgets/phone_keyboard.dart';
 import 'package:flutter_hbb/mobile/widgets/mac_room.dart';
@@ -564,6 +565,31 @@ void main() {
     await fromPhone('stopped');
     expect(PhoneDictation.shared.on, isFalse);
     expect(PhoneDictation.shared.partial, '');
+  });
+
+  testWidgets('Erase takes a letter, and held first letters, then words',
+      (tester) async {
+    await show(tester);
+    final erase = find.byType(EraseButton);
+    await tester.tap(erase);
+    await tester.pump(const Duration(seconds: 2));
+    expect(binding.keys, ['VK_BACK']);
+
+    binding.keys.clear();
+    final finger = await tester.startGesture(tester.getCenter(erase));
+    await tester.pump(EraseButton.hold);
+    for (var i = 1; i < EraseButton.letters; i++) {
+      await tester.pump(EraseButton.letter);
+    }
+    expect(binding.keys, List.filled(EraseButton.letters + 1, 'VK_BACK'));
+    await tester.pump(EraseButton.letter);
+    await tester.pump(EraseButton.word);
+    expect(binding.keys.sublist(EraseButton.letters + 1),
+        ['alt+VK_BACK', 'alt+VK_BACK']);
+    await finger.up();
+    final sent = binding.keys.length;
+    await tester.pump(const Duration(seconds: 2));
+    expect(binding.keys.length, sent);
   });
 
   testWidgets('Enter waits for the last dictated words', (tester) async {
