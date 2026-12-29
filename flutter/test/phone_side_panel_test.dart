@@ -608,7 +608,7 @@ void main() {
     var there = true;
     messenger.setMockMethodCallHandler(channel, (c) async {
       calls.add(c.method);
-      return c.method == 'stop' ? null : there;
+      return switch (c.method) { 'available' => there, _ => null };
     });
     Future<void> tell(String method, String arg) =>
         messenger.handlePlatformMessage(
@@ -618,38 +618,36 @@ void main() {
             (_) {});
     final flow = FlowField.shared..onText = typed.add;
     await flow.look();
-    await tester.pumpWidget(MaterialApp(
-        home: Center(child: MicButton(onText: (_) => fail('not Google')))));
+    await tester.pumpWidget(const MaterialApp(
+        home: Center(child: FlowButton())));
     expect(find.byIcon(Icons.graphic_eq), findsOneWidget);
 
-    await tester.tap(find.byType(MicButton));
+    await tester.tap(find.byType(FlowButton));
     expect(calls, ['available'], reason: 'nothing can be typed now');
     flow.setPossible(true);
-    await tester.tap(find.byType(MicButton));
+    await tester.tap(find.byType(FlowButton));
     expect(calls, ['available', 'start']);
     await tell('state', 'armed');
     await tester.pump();
-    expect(find.bySemanticsLabel('Stop dictation'), findsOneWidget);
+    expect(find.bySemanticsLabel('Stop Wispr Flow'), findsOneWidget);
     await tell('text', 'said this');
     expect(typed, ['said this']);
 
     // Again: away with it. The same when typing is no longer possible.
-    await tester.tap(find.byType(MicButton));
+    await tester.tap(find.byType(FlowButton));
     expect(calls.last, 'stop');
     await tell('state', 'writing');
-    await tester.tap(find.byType(MicButton));
+    await tester.tap(find.byType(FlowButton));
     expect(calls.last, 'start');
     calls.clear();
     flow.setPossible(false);
     flow.setPossible(false);
     expect(calls, ['stop']);
 
-    // Not on this phone: the phone's own dictation.
     await tell('state', 'idle');
     there = false;
     await flow.look();
-    await tester.pump();
-    expect(find.byIcon(Icons.mic), findsOneWidget);
+    expect(flow.available, isFalse);
     flow.onText = null;
     messenger.setMockMethodCallHandler(channel, null);
   });
@@ -695,6 +693,7 @@ void main() {
       'left': desktop,
       'right': desktop,
       'mic': round,
+      'flow': round,
       'enter': round,
       'erase': round,
     };

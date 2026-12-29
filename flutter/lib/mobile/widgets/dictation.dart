@@ -110,8 +110,7 @@ class PhoneDictation extends ChangeNotifier {
   }
 }
 
-/// Round see-through mic: tap to talk, tap again to stop. With Wispr Flow on the phone a
-/// tap brings up its button instead, as it hears better; held, it's the phone's own.
+/// Round see-through mic: tap to talk, tap again to stop.
 class MicButton extends StatelessWidget {
   final void Function(String text) onText;
   const MicButton({Key? key, required this.onText}) : super(key: key);
@@ -120,26 +119,20 @@ class MicButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-        animation: Listenable.merge([PhoneDictation.shared, FlowField.shared]),
+        animation: PhoneDictation.shared,
         builder: (context, _) {
-          final d = PhoneDictation.shared, flow = FlowField.shared;
-          final useFlow = flow.available && !d.on;
+          final d = PhoneDictation.shared;
           return Semantics(
             button: true,
-            label: d.on || (useFlow && flow.on) ? 'Stop dictation' : 'Dictate',
+            label: d.on ? 'Stop dictation' : 'Dictate',
             excludeSemantics: true,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () {
-                HapticFeedback.selectionClick();
-                useFlow ? flow.toggle() : d.toggle(onText);
+              onTap: () async {
+                // One at a time.
+                if (FlowField.shared.on) await FlowField.shared.stop();
+                d.toggle(onText);
               },
-              onLongPress: !useFlow
-                  ? null
-                  : () async {
-                      if (flow.on) await flow.toggle();
-                      d.toggle(onText);
-                    },
               child: Container(
                 width: size,
                 height: size,
@@ -148,17 +141,10 @@ class MicButton extends StatelessWidget {
                   color: d.on
                       ? Colors.redAccent.withOpacity(0.55 + 0.45 * d.level)
                       : Colors.black.withOpacity(0.45),
-                  border: Border.all(
-                      color: useFlow && flow.on
-                          ? const Color(0xFFB2FF59)
-                          : Colors.white38, width: 1 + 3 * d.level),
+                  border:
+                      Border.all(color: Colors.white38, width: 1 + 3 * d.level),
                 ),
-                child: Icon(
-                    d.on
-                        ? Icons.stop
-                        : useFlow
-                            ? Icons.graphic_eq
-                            : Icons.mic,
+                child: Icon(d.on ? Icons.stop : Icons.mic,
                     size: 26, color: Colors.white),
               ),
             ),
@@ -189,8 +175,7 @@ class EnterButton extends StatelessWidget {
             child: const SizedBox(
               width: MicButton.size,
               height: MicButton.size,
-              child:
-                  Icon(Icons.keyboard_return, size: 24, color: Colors.white),
+              child: Icon(Icons.keyboard_return, size: 24, color: Colors.white),
             ),
           ),
         ),

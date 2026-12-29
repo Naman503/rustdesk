@@ -4,7 +4,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
-import 'package:flutter_hbb/mobile/widgets/dictation.dart';
 import 'package:flutter_hbb/mobile/widgets/fast_lane.dart';
 
 /// The Mac's camera and microphone, sent by Earshot. Both start off and go off with the
@@ -13,7 +12,6 @@ class MacRoom extends ChangeNotifier with WidgetsBindingObserver {
   static final MacRoom shared = MacRoom._();
   MacRoom._() {
     WidgetsBinding.instance.addObserver(this);
-    PhoneDictation.shared.addListener(_dictation);
   }
 
   static const _ch = MethodChannel('earshot_link');
@@ -204,15 +202,6 @@ class MacRoom extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused && camera) toggleCamera();
-  }
-
-  /// The phone's own microphone would hear the Mac's and type it.
-  bool _muted = false;
-  void _dictation() {
-    final on = PhoneDictation.shared.on;
-    if (on == _muted) return;
-    _muted = on;
-    _ch.invokeMethod('muteMic', {'on': on});
   }
 }
 

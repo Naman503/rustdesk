@@ -1,5 +1,6 @@
 package com.carriez.flutter_hbb
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.pm.PackageManager
@@ -23,6 +24,7 @@ import android.view.WindowInsetsAnimation
 import android.view.WindowInsetsAnimationControlListener
 import android.view.WindowInsetsAnimationController
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -111,10 +113,18 @@ object FlowField {
     private fun flutter(): View? = activity?.findViewById(FlutterActivity.FLUTTER_VIEW_ID)
     private fun audio() = activity?.getSystemService(AudioManager::class.java)
 
-    private fun start(): Boolean {
-        val a = activity ?: return false
-        if (!available() || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+    /** Without its Accessibility permission it sees no field and shows nothing. */
+    private fun allowed(): Boolean =
+        activity?.getSystemService(AccessibilityManager::class.java)
+            ?.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+            ?.any { it.resolveInfo?.serviceInfo?.packageName == FLOW } == true
+
+    /** Null when it's on its way, else what is wrong. */
+    private fun start(): String? {
+        val a = activity ?: return "missing"
+        if (!available() || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return "missing"
         stop()
+        if (!allowed()) return "off"
         val f = view ?: Field(a).also {
             val size = (SIZE_DP * a.resources.displayMetrics.density).toInt()
             a.addContentView(it, FrameLayout.LayoutParams(size, size, Gravity.TOP or Gravity.START))
@@ -132,7 +142,7 @@ object FlowField {
         main.postDelayed(over, ARMED_MS)
         // Once the window may have a keyboard.
         f.postDelayed({ if (state == State.ARMED && f.isFocused) openUnseen(a) }, 100)
-        return true
+        return null
     }
 
     @RequiresApi(Build.VERSION_CODES.R)

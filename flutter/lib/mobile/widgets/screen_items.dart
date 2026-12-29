@@ -58,6 +58,7 @@ class ScreenItems extends ChangeNotifier {
     'left',
     'right',
     'mic',
+    'flow',
     'enter',
     'erase',
   ];

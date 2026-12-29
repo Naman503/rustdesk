@@ -45,16 +45,60 @@ class FlowField extends ChangeNotifier {
     _possible = v;
   }
 
+  Future<void> stop() async => _ch.invokeMethod('stop');
+
   Future<void> toggle() async {
     // While its text is still to come, or after a cancel: once more.
     if (on && state != 'writing') {
-      await _ch.invokeMethod('stop');
+      await stop();
       return;
     }
     if (!_possible) return;
     PhoneDictation.shared.cancel();
-    if (await _ch.invokeMethod<bool>('start') != true) {
+    final wrong = await _ch.invokeMethod<String>('start');
+    if (wrong == 'off') {
+      showToast(
+          'Wispr Flow is off: turn it on in the phone\'s Settings → Accessibility',
+          timeout: const Duration(seconds: 5));
+    } else if (wrong != null) {
       showToast('Wispr Flow is not on this phone');
     }
   }
+}
+
+/// Round see-through button that brings up Wispr Flow's own; lit while that is there.
+class FlowButton extends StatelessWidget {
+  const FlowButton({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: FlowField.shared,
+        builder: (context, _) {
+          final on = FlowField.shared.on;
+          return Semantics(
+            button: true,
+            label: on ? 'Stop Wispr Flow' : 'Speak with Wispr Flow',
+            excludeSemantics: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                HapticFeedback.selectionClick();
+                FlowField.shared.toggle();
+              },
+              child: Container(
+                width: MicButton.size,
+                height: MicButton.size,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.black.withOpacity(0.45),
+                  border: Border.all(
+                      color: on ? const Color(0xFFB2FF59) : Colors.white38),
+                ),
+                child:
+                    const Icon(Icons.graphic_eq, size: 26, color: Colors.white),
+              ),
+            ),
+          );
+        },
+      );
 }

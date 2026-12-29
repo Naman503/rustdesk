@@ -56,7 +56,6 @@ object EarshotLink {
     /** The Mac's microphone, while Listen is on. Link thread only, but released from others. */
     @Volatile private var micPlayer: Player? = null
     @Volatile private var micWanted = false
-    @Volatile private var micMuted = false
     /** When the Mac last sent anything on this link, or 0. Link thread only. */
     @Volatile private var heardAt = 0L
     /** The Mac's random number for this connection. */
@@ -73,7 +72,6 @@ object EarshotLink {
         // A new screen starts from nothing; an old one's link could play on unseen.
         disconnect()
         screen = messenger
-        micMuted = false
         // Not in Android's cloud backup: these keys let their holder control the Mac.
         keyDir = context.noBackupFilesDir
         if (awake == null) {
@@ -112,11 +110,6 @@ object EarshotLink {
                             .put("mic", micWanted).put("n", call.argument<Number>("n"))
                             .put("stops", call.argument<Number>("stops")).toString())
                         if (!micWanted) stopMic()
-                        result.success(null)
-                    }
-                    "muteMic" -> {
-                        micMuted = call.argument<Boolean>("on") == true
-                        if (micMuted) stopMic()
                         result.success(null)
                     }
                     "askControl" -> result.success(askControl())
@@ -338,7 +331,7 @@ object EarshotLink {
                     b.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm)
                     player?.push(pos, pcm)
                 }
-                'L' -> if (micWanted && !micMuted) {
+                'L' -> if (micWanted) {
                     val b = ByteBuffer.wrap(payload)
                     val pos = b.long
                     val pcm = ShortArray((len - 8) / 2)
@@ -347,7 +340,7 @@ object EarshotLink {
                     val p = micPlayer ?: Player(rate, rate * 6 / 10).also { micPlayer = it }
                     p.push(pos, pcm)
                     // Switched off by the other thread just now.
-                    if (!micWanted || micMuted) stopMic()
+                    if (!micWanted) stopMic()
                 }
                 'V' -> {
                     send('Y', ByteArray(0), output)

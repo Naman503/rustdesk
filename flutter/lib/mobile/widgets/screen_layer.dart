@@ -7,6 +7,7 @@ import 'package:flutter_hbb/mobile/widgets/desktop_buttons.dart';
 import 'package:flutter_hbb/mobile/widgets/dictation.dart';
 import 'package:flutter_hbb/mobile/widgets/edge_scroll_strip.dart';
 import 'package:flutter_hbb/mobile/widgets/erase_button.dart';
+import 'package:flutter_hbb/mobile/widgets/flow_field.dart';
 import 'package:flutter_hbb/mobile/widgets/move_stick.dart';
 import 'package:flutter_hbb/mobile/widgets/panel_actions.dart';
 import 'package:flutter_hbb/mobile/widgets/read_button.dart';
@@ -91,6 +92,9 @@ class ScreenLayer extends StatelessWidget {
       if (typing && mic)
         'mic': _Thing('Microphone', const Size.square(MicButton.size),
             MicButton(onText: onDictated)),
+      if (typing && mic && FlowField.shared.available)
+        'flow': const _Thing(
+            'Wispr Flow', Size.square(MicButton.size), FlowButton()),
       if (typing && mic)
         'enter': _Thing('Enter', const Size.square(MicButton.size),
             EnterButton(onEnter: onEnter)),
@@ -128,8 +132,8 @@ class ScreenLayer extends StatelessWidget {
         const s = MoveStick.size;
         final at = before('phone-stick-place');
         return at == null
-            // Left of Erase.
-            ? Offset(w - 80 - s / 2, h - 66 - s / 2)
+            // Left of Wispr Flow.
+            ? Offset(w - side - 60 - 34 - s / 2, h - 66 - s / 2)
             : Offset(at.dx * (w - s) + s / 2, at.dy * (h - s) + s / 2);
       case 'panel':
         return Offset(_panelArrow.width / 2, h / 2);
@@ -143,6 +147,8 @@ class ScreenLayer extends StatelessWidget {
         return upright
             ? Offset(w - side - 60 - 188, h - row)
             : Offset(w - side, h - row - 60);
+      case 'flow':
+        return Offset(w - side - 60, h - row - 60);
       case 'mic':
         return Offset(w - side - 60, h - row);
       case 'right':
