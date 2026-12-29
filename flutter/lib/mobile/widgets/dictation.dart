@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/mobile/widgets/flow_field.dart';
 import 'package:flutter_hbb/consts.dart';
 
 /// Speech to text with the phone's own speech service (Dictation.kt). Each finished
@@ -109,7 +110,8 @@ class PhoneDictation extends ChangeNotifier {
   }
 }
 
-/// Round see-through mic: tap to talk, tap again to stop.
+/// Round see-through mic: tap to talk, tap again to stop. With Wispr Flow on the phone a
+/// tap brings up its button instead, as it hears better; held, it's the phone's own.
 class MicButton extends StatelessWidget {
   final void Function(String text) onText;
   const MicButton({Key? key, required this.onText}) : super(key: key);
@@ -118,16 +120,26 @@ class MicButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-        animation: PhoneDictation.shared,
+        animation: Listenable.merge([PhoneDictation.shared, FlowField.shared]),
         builder: (context, _) {
-          final d = PhoneDictation.shared;
+          final d = PhoneDictation.shared, flow = FlowField.shared;
+          final useFlow = flow.available && !d.on;
           return Semantics(
             button: true,
-            label: d.on ? 'Stop dictation' : 'Dictate',
+            label: d.on || (useFlow && flow.on) ? 'Stop dictation' : 'Dictate',
             excludeSemantics: true,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => d.toggle(onText),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                useFlow ? flow.toggle() : d.toggle(onText);
+              },
+              onLongPress: !useFlow
+                  ? null
+                  : () async {
+                      if (flow.on) await flow.toggle();
+                      d.toggle(onText);
+                    },
               child: Container(
                 width: size,
                 height: size,
@@ -137,9 +149,16 @@ class MicButton extends StatelessWidget {
                       ? Colors.redAccent.withOpacity(0.55 + 0.45 * d.level)
                       : Colors.black.withOpacity(0.45),
                   border: Border.all(
-                      color: Colors.white38, width: 1 + 3 * d.level),
+                      color: useFlow && flow.on
+                          ? const Color(0xFFB2FF59)
+                          : Colors.white38, width: 1 + 3 * d.level),
                 ),
-                child: Icon(d.on ? Icons.stop : Icons.mic,
+                child: Icon(
+                    d.on
+                        ? Icons.stop
+                        : useFlow
+                            ? Icons.graphic_eq
+                            : Icons.mic,
                     size: 26, color: Colors.white),
               ),
             ),

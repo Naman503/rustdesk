@@ -600,43 +600,58 @@ void main() {
     expect(binding.keys.length, sent);
   });
 
-  test('Wispr Flow has a field only when text can go to the Mac', () async {
-    TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('Wispr Flow writes to the Mac without the keyboard',
+      (tester) async {
     const channel = MethodChannel('phone_flow');
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final messenger = tester.binding.defaultBinaryMessenger;
     final calls = <String>[], typed = <String>[];
+    var there = true;
     messenger.setMockMethodCallHandler(channel, (c) async {
       calls.add(c.method);
-      return null;
+      return c.method == 'stop' ? null : there;
     });
+    Future<void> tell(String method, String arg) =>
+        messenger.handlePlatformMessage(
+            'phone_flow',
+            const StandardMethodCodec()
+                .encodeMethodCall(MethodCall(method, arg)),
+            (_) {});
     final flow = FlowField.shared..onText = typed.add;
-    addTearDown(() {
-      flow
-        ..setPossible(false)
-        ..onText = null;
-      messenger.setMockMethodCallHandler(channel, null);
-    });
+    await flow.look();
+    await tester.pumpWidget(MaterialApp(
+        home: Center(child: MicButton(onText: (_) => fail('not Google')))));
+    expect(find.byIcon(Icons.graphic_eq), findsOneWidget);
 
+    await tester.tap(find.byType(MicButton));
+    expect(calls, ['available'], reason: 'nothing can be typed now');
     flow.setPossible(true);
-    flow.setPossible(true);
-    expect(calls, ['show']);
-    await messenger.handlePlatformMessage(
-        'phone_flow',
-        const StandardMethodCodec()
-            .encodeMethodCall(const MethodCall('text', 'said this')),
-        (_) {});
+    await tester.tap(find.byType(MicButton));
+    expect(calls, ['available', 'start']);
+    await tell('state', 'armed');
+    await tester.pump();
+    expect(find.bySemanticsLabel('Stop dictation'), findsOneWidget);
+    await tell('text', 'said this');
     expect(typed, ['said this']);
 
+    // Again: away with it. The same when typing is no longer possible.
+    await tester.tap(find.byType(MicButton));
+    expect(calls.last, 'stop');
+    await tell('state', 'writing');
+    await tester.tap(find.byType(MicButton));
+    expect(calls.last, 'start');
+    calls.clear();
     flow.setPossible(false);
-    flow.setPossible(true);
-    flow.setWanted(false);
-    expect(calls, ['show', 'hide', 'show', 'hide']);
     flow.setPossible(false);
-    flow.setPossible(true);
-    expect(calls.length, 4, reason: 'switched off in the panel');
-    flow.setWanted(true);
-    expect(calls.last, 'show');
+    expect(calls, ['stop']);
+
+    // Not on this phone: the phone's own dictation.
+    await tell('state', 'idle');
+    there = false;
+    await flow.look();
+    await tester.pump();
+    expect(find.byIcon(Icons.mic), findsOneWidget);
+    flow.onText = null;
+    messenger.setMockMethodCallHandler(channel, null);
   });
 
   testWidgets('Private hides the Mac\'s screen, and lights while it does',

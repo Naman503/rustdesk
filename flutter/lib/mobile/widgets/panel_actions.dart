@@ -159,20 +159,15 @@ class PanelActions {
     );
   }
 
-  /// Lit: Wispr Flow's own floating button can show while the keyboard is closed.
+  /// Brings up Wispr Flow's own floating button, without the keyboard.
   PanelAction _flow() {
     final flow = FlowField.shared;
     return PanelAction(
       'flow',
       Icons.graphic_eq,
       'Flow',
-      (_) {
-        flow.setWanted(!flow.wanted);
-        showToast(flow.wanted
-            ? 'Wispr Flow can type without the keyboard'
-            : 'Wispr Flow needs the keyboard open');
-      },
-      color: flow.wanted ? _lit : Colors.white,
+      (_) => flow.toggle(),
+      color: flow.on ? _lit : Colors.white,
     );
   }
 
@@ -245,7 +240,7 @@ class PanelActions {
           if (canType)
             PanelAction(
                 'keyboard', Icons.keyboard, 'Keyboard', (_) => onKeyboard()),
-          if (canType && isAndroid) _flow(),
+          if (canType && FlowField.shared.available) _flow(),
           if (showInput)
             PanelAction('touch', touch ? Icons.touch_app : Icons.mouse,
                 touch ? 'Touch' : 'Pointer', (_) {

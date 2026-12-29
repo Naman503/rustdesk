@@ -155,7 +155,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     EarshotLink.shared.connect(widget.id, this);
     ScreenItems.shared.editing.addListener(_editingChanged);
     gFFI.ffiModel.addListener(_privacyMayHaveChanged);
-    if (isAndroid) FlowField.shared.onText = _typeDictated;
+    if (isAndroid) {
+      FlowField.shared
+        ..onText = _typeDictated
+        ..look();
+    }
     gFFI.start(
       widget.id,
       loginMethod: widget.loginMethod,
@@ -801,8 +805,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       FlowField.shared.setPossible(_canType &&
           inputModel.keyboardInputAllowed &&
           !ScreenItems.shared.editing.value &&
-          !_showEdit &&
-          !keyboardVisibilityController.isVisible);
+          !_showEdit);
     }
     return Positioned.fill(
         child: ScreenLayer(
